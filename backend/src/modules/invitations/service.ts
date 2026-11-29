@@ -7,13 +7,17 @@ import type {
   Party as SharedParty,
   PartyMemberDto,
 } from '@meetingpnt/shared';
-import type { Invitation, Party } from '@prisma/client';
+import type { Activity, Invitation, Party } from '@prisma/client';
 import { prisma } from '../../db/prisma.js';
 import { displayName, toLocale } from '../../lib/userName.js';
 import { env } from '../../config/env.js';
 import { HttpError } from '../../middleware/errorHandler.js';
 import { hashPassword } from '../../lib/password.js';
-import { sendInvitationEmail } from '../../lib/resendClient.js';
+import { isUndeliverable, sendAddedEmail, sendInvitationEmail } from '../../lib/resendClient.js';
+import {
+  prepareUpcomingForMember,
+  prepareUpcomingForVisitor,
+} from '../calendar/invitations.js';
 
 const INVITATION_TTL_MS = 7 * 24 * 60 * 60 * 1000;
 
@@ -60,6 +64,50 @@ async function sendOrUndo(send: () => Promise<void>, undo: () => Promise<unknown
     await undo().catch((undoError) => console.error('[invitations] undo failed', undoError));
     throw error;
   }
+}
+
+/**
+ * Someone with an account was added by a leader: tell them, and put what's coming on their calendar.
+ * The adding has already happened and stands whatever the mail does — but an email that didn't leave
+ * is reported back, so the leader can tell them some other way.
+ */
+async function welcomeAddedPerson(args: {
+  userId: string;
+  leaderId: string;
+  groupName: string;
+  /** Set for a visitor to one event; otherwise they joined the group. */
+  event?: Activity;
+  groupId: string;
+}): Promise<{ emailFailed: boolean }> {
+  const [user, leader] = await Promise.all([
+    prisma.user.findUnique({ where: { id: args.userId } }),
+    prisma.user.findUnique({ where: { id: args.leaderId } }),
+  ]);
+  // A placeholder has no account to open, and a leader needs no telling about themselves.
+  if (!user || user.isPlaceholder || user.id === args.leaderId) return { emailFailed: false };
+
+  const calendar = args.event
+    ? await prepareUpcomingForVisitor(args.event, user.id)
+    : await prepareUpcomingForMember(args.groupId, user.id);
+
+  let emailFailed = false;
+  if (!isUndeliverable(user.email)) {
+    try {
+      await sendAddedEmail({
+        to: user.email,
+        locale: toLocale(user.locale),
+        leaderName: leader ? displayName(leader) : '',
+        groupName: args.groupName,
+        eventTitle: args.event?.title,
+        withCalendar: calendar.count > 0,
+      });
+    } catch (error) {
+      console.error(`[invitations] could not tell ${user.id} they were added`, error);
+      emailFailed = true;
+    }
+  }
+  calendar.send();
+  return { emailFailed };
 }
 
 function hashToken(raw: string): string {
@@ -113,7 +161,7 @@ async function inviteOnePerson(
   requesterId: string,
   contact: { email: string; firstName: string; lastName: string; phone?: string },
 ): Promise<
-  | { type: 'added'; memberId: string }
+  | { type: 'added'; memberId: string; emailFailed: boolean }
   | { type: 'invited'; invitation: Invitation }
 > {
   const group = await prisma.group.findUnique({ where: { id: groupId } });
@@ -146,7 +194,13 @@ async function inviteOnePerson(
     }
 
     await fillMissingContactDetails(existingUser.id, contact);
-    return { type: 'added', memberId };
+    const { emailFailed } = await welcomeAddedPerson({
+      userId: existingUser.id,
+      leaderId: requesterId,
+      groupId,
+      groupName: group.name,
+    });
+    return { type: 'added', memberId, emailFailed };
   }
 
   const rawToken = randomBytes(32).toString('hex');
@@ -209,7 +263,7 @@ export async function inviteMember(groupId: string, requesterId: string, dto: In
   }
 
   return primaryResult.type === 'added'
-    ? { type: 'added' as const }
+    ? { type: 'added' as const, emailFailed: primaryResult.emailFailed }
     : { type: 'invited' as const, invitation: toSharedInvitation(primaryInvitation!) };
 }
 
@@ -246,7 +300,14 @@ export async function addPartyMember(
         });
       }
       await fillMissingContactDetails(existingUser.id, pm);
-      return { type: 'added' as const };
+      const joined = await prisma.group.findUniqueOrThrow({ where: { id: groupId } });
+      const { emailFailed } = await welcomeAddedPerson({
+        userId: existingUser.id,
+        leaderId: requesterId,
+        groupId,
+        groupName: joined.name,
+      });
+      return { type: 'added' as const, emailFailed };
     }
   }
 
@@ -332,6 +393,9 @@ export async function inviteActivityGuest(
       throw new HttpError(409, 'already_member');
     }
 
+    const alreadyVisiting = await prisma.activityGuest.findUnique({
+      where: { activityId_userId: { activityId, userId: existingUser.id } },
+    });
     await prisma.activityGuest.upsert({
       where: { activityId_userId: { activityId, userId: existingUser.id } },
       create: { activityId, userId: existingUser.id, invitedBy: requesterId },
@@ -339,7 +403,21 @@ export async function inviteActivityGuest(
     });
 
     await fillMissingContactDetails(existingUser.id, dto);
-    return { type: 'added' as const };
+    // Only for an event they can still go to: a draft is the leader's own, and one that is over or
+    // cancelled is a record being filled in.
+    const ahead =
+      activity.status === 'published' && !activity.endedAt && activity.endAt.getTime() > Date.now();
+    const { emailFailed } =
+      ahead && !alreadyVisiting
+        ? await welcomeAddedPerson({
+            userId: existingUser.id,
+            leaderId: requesterId,
+            groupId: activity.groupId,
+            groupName: group.name,
+            event: activity,
+          })
+        : { emailFailed: false };
+    return { type: 'added' as const, emailFailed };
   }
 
   const rawToken = randomBytes(32).toString('hex');
@@ -401,6 +479,7 @@ export async function listActivityGuests(activityId: string, requesterId: string
  */
 async function listKnownPeople(
   leaderId: string,
+  groupId: string,
   excludedUserIds: string[],
 ): Promise<InviteCandidate[]> {
   const users = await prisma.user.findMany({
@@ -412,6 +491,7 @@ async function listKnownPeople(
         { activityGuestOf: { some: { activity: { group: { leaderId } } } } },
       ],
     },
+    include: { groupMemberships: { where: { groupId, status: 'removed' }, select: { id: true } } },
     orderBy: [{ firstName: 'asc' }, { lastName: 'asc' }],
   });
   return users.map((u) => ({
@@ -420,6 +500,7 @@ async function listKnownPeople(
     lastName: u.lastName,
     email: u.email,
     phone: u.phone,
+    removedFromGroup: u.groupMemberships.length > 0,
   }));
 }
 
@@ -434,7 +515,7 @@ async function listActiveMemberIds(groupId: string) {
 /** Known people who could be added to this group: everyone not on its roster now. */
 export async function listMemberCandidates(groupId: string, requesterId: string) {
   await assertGroupLeader(groupId, requesterId);
-  return listKnownPeople(requesterId, await listActiveMemberIds(groupId));
+  return listKnownPeople(requesterId, groupId, await listActiveMemberIds(groupId));
 }
 
 /** Known people who could visit this event: neither on the group's roster nor already a visitor. */
@@ -448,7 +529,7 @@ export async function listVisitorCandidates(activityId: string, requesterId: str
     where: { activityId },
     select: { userId: true },
   });
-  return listKnownPeople(requesterId, [
+  return listKnownPeople(requesterId, activity.groupId, [
     ...(await listActiveMemberIds(activity.groupId)),
     ...guests.map((g) => g.userId),
   ]);
@@ -541,6 +622,8 @@ export async function consumeInvitation(rawToken: string, registeredEmail: strin
         update: {},
       }),
     ]);
+    const event = await prisma.activity.findUnique({ where: { id: invitation.activityId } });
+    if (event) (await prepareUpcomingForVisitor(event, userId)).send();
     return;
   }
 
@@ -570,4 +653,6 @@ export async function consumeInvitation(rawToken: string, registeredEmail: strin
       await prisma.party.update({ where: { id: party.id }, data: { repMemberId: membership.id } });
     }
   }
+
+  (await prepareUpcomingForMember(invitation.groupId, userId)).send();
 }

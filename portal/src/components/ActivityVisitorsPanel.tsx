@@ -1,8 +1,9 @@
 import { useQuery, useQueryClient } from '@tanstack/react-query';
 import { useState } from 'react';
 import { activityInvitationsApi } from '../api/activityInvitationsApi.js';
-import { isolate } from '@meetingpnt/shared';
+import { isolate, type InviteCandidate } from '@meetingpnt/shared';
 import { apiErrorMessage, useTranslation } from '../i18n/index.js';
+import { addPeople, contactOf, fullName } from '../lib/addPeople.js';
 import { Button } from './ui/Button.js';
 import { Card } from './ui/Card.js';
 import { PersonNameFields } from './PersonNameFields.js';
@@ -26,6 +27,7 @@ export function ActivityVisitorsPanel({ activityId }: Props) {
   const [firstName, setFirstName] = useState('');
   const [lastName, setLastName] = useState('');
   const [phone, setPhone] = useState('');
+  const [selected, setSelected] = useState<InviteCandidate[]>([]);
   const [message, setMessage] = useState<string | null>(null);
   const [error, setError] = useState<string | null>(null);
   const [inviting, setInviting] = useState(false);
@@ -41,12 +43,59 @@ export function ActivityVisitorsPanel({ activityId }: Props) {
     queryFn: () => activityInvitationsApi.listCandidates(activityId),
   });
 
+  function refresh() {
+    queryClient.invalidateQueries({ queryKey: ['activities', activityId, 'rsvps'] });
+    queryClient.invalidateQueries({ queryKey: ['activities', activityId, 'invitations'] });
+    queryClient.invalidateQueries({ queryKey: ['activities', activityId, 'candidates'] });
+  }
+
+  async function addSelected() {
+    const outcome = await addPeople(selected, (person) =>
+      activityInvitationsApi
+        .invite(activityId, contactOf(person))
+        .then((result) => ({ emailFailed: result.type === 'added' && result.emailFailed })),
+    );
+    const [only] = outcome.added;
+    if (outcome.added.length === 1) {
+      setMessage(t('visitors.added', { who: isolate(fullName(only!)) }));
+    } else if (outcome.added.length > 1) {
+      setMessage(t('people.addedMany', { count: outcome.added.length }));
+    }
+    const problems = [
+      ...(outcome.unmailed.length
+        ? [
+            t('people.emailFailed', {
+              who: outcome.unmailed.map((p) => isolate(fullName(p))).join(', '),
+            }),
+          ]
+        : []),
+      ...outcome.failed.map(({ person, error: cause }) =>
+        t('people.addFailed', {
+          who: isolate(fullName(person)),
+          reason: apiErrorMessage(cause, t('event.visitorFailed')),
+        }),
+      ),
+    ];
+    setError(problems.join(' ') || null);
+    // Whoever couldn't be added stays picked, ready to try again.
+    setSelected(outcome.failed.map((f) => f.person));
+    refresh();
+  }
+
   async function handleInvite(e: React.FormEvent) {
     e.preventDefault();
     setMessage(null);
     setError(null);
+    if (selected.length > 0 && (firstName.trim() || lastName.trim())) {
+      setError(t('people.finishPick'));
+      return;
+    }
     setInviting(true);
     try {
+      if (selected.length > 0) {
+        await addSelected();
+        return;
+      }
       const result = await activityInvitationsApi.invite(activityId, {
         email,
         firstName,
@@ -59,13 +108,14 @@ export function ActivityVisitorsPanel({ activityId }: Props) {
           ? t('visitors.added', { who: isolate(who) })
           : t('visitors.invited', { who: isolate(who), email: isolate(email) }),
       );
+      if (result.type === 'added' && result.emailFailed) {
+        setError(t('people.emailFailed', { who: isolate(who) }));
+      }
       setEmail('');
       setFirstName('');
       setLastName('');
       setPhone('');
-      queryClient.invalidateQueries({ queryKey: ['activities', activityId, 'rsvps'] });
-      queryClient.invalidateQueries({ queryKey: ['activities', activityId, 'invitations'] });
-      queryClient.invalidateQueries({ queryKey: ['activities', activityId, 'candidates'] });
+      refresh();
     } catch (err) {
       setError(apiErrorMessage(err, t('event.visitorFailed')));
     } finally {
@@ -97,9 +147,10 @@ export function ActivityVisitorsPanel({ activityId }: Props) {
           compact
           className="gap-2"
           people={candidatesQuery.data?.candidates ?? []}
+          selected={selected}
+          onSelectedChange={setSelected}
           firstName={firstName}
           lastName={lastName}
-          email={email}
           onChange={(fields) => {
             if (fields.firstName !== undefined) setFirstName(fields.firstName);
             if (fields.lastName !== undefined) setLastName(fields.lastName);
@@ -107,26 +158,33 @@ export function ActivityVisitorsPanel({ activityId }: Props) {
             if (fields.phone !== undefined) setPhone(fields.phone);
           }}
         />
-        <div className="grid grid-cols-1 gap-2 sm:grid-cols-2">
-          <input
-            type="email"
-            placeholder="visitor@example.com"
-            value={email}
-            onChange={(e) => setEmail(e.target.value)}
-            required
-            className={fieldClass}
-          />
-          <input
-            type="tel"
-            placeholder={t('common.phoneOptional')}
-            value={phone}
-            onChange={(e) => setPhone(e.target.value)}
-            className={fieldClass}
-          />
-        </div>
+        {/* Picked people bring their own details; these are for someone new. */}
+        {selected.length === 0 && (
+          <div className="grid grid-cols-1 gap-2 sm:grid-cols-2">
+            <input
+              type="email"
+              placeholder="visitor@example.com"
+              value={email}
+              onChange={(e) => setEmail(e.target.value)}
+              required
+              className={fieldClass}
+            />
+            <input
+              type="tel"
+              placeholder={t('common.phoneOptional')}
+              value={phone}
+              onChange={(e) => setPhone(e.target.value)}
+              className={fieldClass}
+            />
+          </div>
+        )}
         <div className="flex gap-2">
           <Button type="submit" disabled={inviting}>
-            {inviting ? t('groupDetail.sending') : t('groupDetail.invite')}
+            {inviting
+              ? t('groupDetail.sending')
+              : selected.length > 0
+                ? t('people.add', { count: selected.length })
+                : t('groupDetail.invite')}
           </Button>
           <Button type="button" variant="ghost" onClick={() => setOpen(false)}>
             {t('common.close')}

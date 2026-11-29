@@ -1,4 +1,9 @@
-import type { GroupChatMode, GroupMemberWithUser, GroupStatus } from '@meetingpnt/shared';
+import type {
+  GroupChatMode,
+  GroupMemberWithUser,
+  GroupStatus,
+  InviteCandidate,
+} from '@meetingpnt/shared';
 import { formatActivityWhen, isolate } from '@meetingpnt/shared';
 import { useQuery, useQueryClient } from '@tanstack/react-query';
 import { useState } from 'react';
@@ -20,6 +25,7 @@ import { useToast } from '../../components/ui/Toast.js';
 import { MultiDayActions } from '../../components/MultiDayActions.js';
 import { PersonNameFields } from '../../components/PersonNameFields.js';
 import { TimeZoneField } from '../../components/TimeZoneField.js';
+import { addPeople, contactOf, fullName } from '../../lib/addPeople.js';
 import { useAuthStore } from '../../store/authStore.js';
 
 const CHAT_MODES: GroupChatMode[] = ['two_way', 'announcements'];
@@ -39,6 +45,7 @@ export function GroupDetailPage() {
   const [firstName, setFirstName] = useState('');
   const [lastName, setLastName] = useState('');
   const [phone, setPhone] = useState('');
+  const [selected, setSelected] = useState<InviteCandidate[]>([]);
   const [partySize, setPartySize] = useState(1);
   const [partyName, setPartyName] = useState('');
   const [inviteMessage, setInviteMessage] = useState<string | null>(null);
@@ -74,20 +81,80 @@ export function GroupDetailPage() {
     enabled: isLeader,
   });
 
+  function refreshRoster() {
+    queryClient.invalidateQueries({ queryKey: ['groups', groupId, 'members'] });
+    queryClient.invalidateQueries({ queryKey: ['groups', groupId, 'invitations'] });
+    queryClient.invalidateQueries({ queryKey: ['groups', groupId, 'candidates'] });
+  }
+
+  // A party hangs off one person, so it is only offered while at most one is being added.
+  const partyDetails = (): { partySize?: number; partyName?: string } =>
+    partySize > 1 && selected.length <= 1
+      ? { partySize, ...(partyName.trim() ? { partyName: partyName.trim() } : {}) }
+      : {};
+
+  async function addSelected() {
+    const party = partyDetails();
+    const outcome = await addPeople(selected, (person) =>
+      invitationsApi
+        .invite(groupId, { ...contactOf(person), ...party })
+        .then((result) => ({ emailFailed: result.type === 'added' && result.emailFailed })),
+    );
+    const [only] = outcome.added;
+    const done =
+      outcome.added.length === 1
+        ? t('groupPage.added', { who: isolate(fullName(only!)) })
+        : outcome.added.length > 1
+          ? t('people.addedMany', { count: outcome.added.length })
+          : null;
+    const partyNote =
+      done && party.partySize ? t('groupPage.partyNote', { count: party.partySize - 1 }) : null;
+    setInviteMessage([done, partyNote].filter(Boolean).join(' ') || null);
+    const problems = [
+      ...(outcome.unmailed.length
+        ? [
+            t('people.emailFailed', {
+              who: outcome.unmailed.map((p) => isolate(fullName(p))).join(', '),
+            }),
+          ]
+        : []),
+      ...outcome.failed.map(({ person, error }) =>
+        t('people.addFailed', {
+          who: isolate(fullName(person)),
+          reason: apiErrorMessage(error, t('groupPage.inviteFailed')),
+        }),
+      ),
+    ];
+    setInviteError(problems.join(' ') || null);
+    // Whoever couldn't be added stays picked, ready to try again.
+    setSelected(outcome.failed.map((f) => f.person));
+    if (outcome.failed.length === 0) {
+      setPartySize(1);
+      setPartyName('');
+    }
+    refreshRoster();
+  }
+
   async function handleInvite(e: React.FormEvent) {
     e.preventDefault();
     setInviteMessage(null);
     setInviteError(null);
+    if (selected.length > 0 && (firstName.trim() || lastName.trim())) {
+      setInviteError(t('people.finishPick'));
+      return;
+    }
     setInviting(true);
     try {
+      if (selected.length > 0) {
+        await addSelected();
+        return;
+      }
       const result = await invitationsApi.invite(groupId, {
         email,
         firstName,
         lastName,
         ...(phone.trim() ? { phone: phone.trim() } : {}),
-        ...(partySize > 1
-          ? { partySize, ...(partyName.trim() ? { partyName: partyName.trim() } : {}) }
-          : {}),
+        ...partyDetails(),
       });
       const who = `${firstName} ${lastName}`.trim();
       const partyNote = partySize > 1 ? t('groupPage.partyNote', { count: partySize - 1 }) : '';
@@ -101,15 +168,16 @@ export function GroupDetailPage() {
           .filter(Boolean)
           .join(' '),
       );
+      if (result.type === 'added' && result.emailFailed) {
+        setInviteError(t('people.emailFailed', { who: isolate(who) }));
+      }
       setEmail('');
       setFirstName('');
       setLastName('');
       setPhone('');
       setPartySize(1);
       setPartyName('');
-      queryClient.invalidateQueries({ queryKey: ['groups', groupId, 'members'] });
-      queryClient.invalidateQueries({ queryKey: ['groups', groupId, 'invitations'] });
-      queryClient.invalidateQueries({ queryKey: ['groups', groupId, 'candidates'] });
+      refreshRoster();
     } catch (err) {
       setInviteError(apiErrorMessage(err, t('groupPage.inviteFailed')));
     } finally {
@@ -343,9 +411,10 @@ export function GroupDetailPage() {
                 <PersonNameFields
                   className="gap-3"
                   people={candidatesQuery.data?.candidates ?? []}
+                  selected={selected}
+                  onSelectedChange={setSelected}
                   firstName={firstName}
                   lastName={lastName}
-                  email={email}
                   onChange={(fields) => {
                     if (fields.firstName !== undefined) setFirstName(fields.firstName);
                     if (fields.lastName !== undefined) setLastName(fields.lastName);
@@ -353,46 +422,57 @@ export function GroupDetailPage() {
                     if (fields.phone !== undefined) setPhone(fields.phone);
                   }}
                 />
-                <div className="grid grid-cols-1 gap-3 sm:grid-cols-2">
-                  <TextField
-                    label={t('common.email')}
-                    type="email"
-                    placeholder="member@example.com"
-                    value={email}
-                    onChange={(e) => setEmail(e.target.value)}
-                    required
-                  />
-                  <TextField
-                    label={t('common.phoneOptional')}
-                    type="tel"
-                    value={phone}
-                    onChange={(e) => setPhone(e.target.value)}
-                  />
-                </div>
-                <div className="grid grid-cols-1 gap-3 sm:grid-cols-2">
-                  <TextField
-                    label={t('groupPage.partySize')}
-                    type="number"
-                    min={1}
-                    value={partySize}
-                    onChange={(e) => setPartySize(Math.max(1, Number(e.target.value) || 1))}
-                  />
-                  {partySize > 1 && (
+                {/* Picked people bring their own details; these are for someone new. */}
+                {selected.length === 0 && (
+                  <div className="grid grid-cols-1 gap-3 sm:grid-cols-2">
                     <TextField
-                      label={t('groupPage.partyName')}
-                      placeholder={t('groupPage.partyNamePlaceholder')}
-                      value={partyName}
-                      onChange={(e) => setPartyName(e.target.value)}
+                      label={t('common.email')}
+                      type="email"
+                      placeholder="member@example.com"
+                      value={email}
+                      onChange={(e) => setEmail(e.target.value)}
+                      required
                     />
-                  )}
-                </div>
-                {partySize > 1 && (
-                  <p className="text-xs text-ink-muted">
-                    {t('groupPage.partyHint', { count: partySize - 1 })}
-                  </p>
+                    <TextField
+                      label={t('common.phoneOptional')}
+                      type="tel"
+                      value={phone}
+                      onChange={(e) => setPhone(e.target.value)}
+                    />
+                  </div>
+                )}
+                {selected.length <= 1 && (
+                  <>
+                    <div className="grid grid-cols-1 gap-3 sm:grid-cols-2">
+                      <TextField
+                        label={t('groupPage.partySize')}
+                        type="number"
+                        min={1}
+                        value={partySize}
+                        onChange={(e) => setPartySize(Math.max(1, Number(e.target.value) || 1))}
+                      />
+                      {partySize > 1 && (
+                        <TextField
+                          label={t('groupPage.partyName')}
+                          placeholder={t('groupPage.partyNamePlaceholder')}
+                          value={partyName}
+                          onChange={(e) => setPartyName(e.target.value)}
+                        />
+                      )}
+                    </div>
+                    {partySize > 1 && (
+                      <p className="text-xs text-ink-muted">
+                        {t('groupPage.partyHint', { count: partySize - 1 })}
+                      </p>
+                    )}
+                  </>
                 )}
                 <Button type="submit" disabled={inviting} className="self-start">
-                  {inviting ? t('groupDetail.sending') : t('groupPage.inviteMember')}
+                  {inviting
+                    ? t('groupDetail.sending')
+                    : selected.length > 0
+                      ? t('people.add', { count: selected.length })
+                      : t('groupPage.inviteMember')}
                 </Button>
               </form>
               {inviteMessage && (

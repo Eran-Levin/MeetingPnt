@@ -27,6 +27,7 @@ import { generateOccurrenceDates } from '../../lib/recurrence.js';
 import {
   announceCalendarChange,
   announceMultiDayChange,
+  prepareDayVisitorInvitations,
   prepareCalendarInvitations,
   prepareMultiDayInvitations,
 } from '../calendar/invitations.js';
@@ -448,10 +449,22 @@ export async function updateMultiDayEvent(
   });
 
   const changed = title !== multiDay.title || description !== multiDay.description;
-  const invited =
+  let invited =
     changed && multiDay.days.some((d) => d.status !== 'draft')
       ? await announceMultiDayChange('updated', multiDayEventId)
       : 0;
+  // Visitors to one day hold that day by itself, so a renamed day has to reach them separately.
+  const renamed = multiDay.days.filter(
+    (d) => d.status === 'published' && retitleDay(d.title, multiDay.title, title) !== d.title,
+  );
+  if (renamed.length > 0) {
+    const rows = await prisma.activity.findMany({
+      where: { id: { in: renamed.map((d) => d.id) } },
+    });
+    const visitors = await prepareDayVisitorInvitations('updated', rows);
+    visitors.send();
+    invited += visitors.count;
+  }
   return { multiDayEvent: toSharedMultiDayEvent(updated), invited };
 }
 
@@ -498,10 +511,18 @@ export async function moveMultiDayEvent(
     where: { multiDayEventId },
     orderBy: { startAt: 'asc' },
   });
-  const invited =
+  let invited =
     dto.shiftDays !== 0 && activities.some((a) => a.status !== 'draft')
       ? await announceMultiDayChange('updated', multiDayEventId)
       : 0;
+  if (dto.shiftDays !== 0) {
+    const visitors = await prepareDayVisitorInvitations(
+      'updated',
+      activities.filter((a) => a.status === 'published'),
+    );
+    visitors.send();
+    invited += visitors.count;
+  }
   return { activities: await toSharedActivities(activities), invited };
 }
 
@@ -624,12 +645,18 @@ export async function deleteMultiDayEvent(multiDayEventId: string, requesterId: 
       })
     : null;
 
+  const visitors = await prepareDayVisitorInvitations(
+    'cancelled',
+    multiDay.days.filter((d) => d.status === 'published' && d.endAt.getTime() > Date.now()),
+  );
+
   await prisma.$transaction([
     prisma.activity.deleteMany({ where: { multiDayEventId } }),
     prisma.multiDayEvent.delete({ where: { id: multiDayEventId } }),
   ]);
   cancellations?.send();
-  return { invited: cancellations?.count ?? 0 };
+  visitors.send();
+  return { invited: (cancellations?.count ?? 0) + visitors.count };
 }
 
 /** A day of a multi-day event is on calendars as part of the one entry, so a change to it
@@ -688,12 +715,17 @@ export async function updateActivity(activityId: string, requesterId: string, dt
     updated.allDay !== activity.allDay ||
     updated.startAt.getTime() !== activity.startAt.getTime() ||
     updated.endAt.getTime() !== activity.endAt.getTime();
-  const invited =
-    updated.status === 'published' && calendarChanged
-      ? updated.multiDayEventId
-        ? await announceDayChange(updated, 'updated')
-        : await announceCalendarChange('updated', updated)
-      : 0;
+  let invited = 0;
+  if (updated.status === 'published' && calendarChanged) {
+    if (updated.multiDayEventId) {
+      invited = await announceDayChange(updated, 'updated');
+      const visitors = await prepareDayVisitorInvitations('updated', [updated]);
+      visitors.send();
+      invited += visitors.count;
+    } else {
+      invited = await announceCalendarChange('updated', updated);
+    }
+  }
 
   return { activity: await toSharedActivity(updated), invited };
 }
@@ -990,12 +1022,17 @@ export async function deleteActivity(activityId: string, requesterId: string) {
           })
         : null;
 
+    // Read before the row goes: its visitors go with it.
+    const visitors = await prepareDayVisitorInvitations('cancelled', stillAhead ? [activity] : []);
+
     await prisma.activity.delete({ where: { id: activityId } });
     cancelEntry?.send();
+    visitors.send();
     if (stillAhead && othersOut) {
-      return { invited: await announceMultiDayChange('updated', multiDayEventId) };
+      const moved = await announceMultiDayChange('updated', multiDayEventId);
+      return { invited: moved + visitors.count };
     }
-    return { invited: cancelEntry?.count ?? 0 };
+    return { invited: (cancelEntry?.count ?? 0) + visitors.count };
   }
 
   const sendCancellations = stillAhead
