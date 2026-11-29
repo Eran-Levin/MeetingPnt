@@ -28,13 +28,20 @@ async function deliver(email: {
     return;
   }
 
-  const { error } = await resend.emails.send({
-    from: env.RESEND_FROM_EMAIL,
-    to: email.to,
-    subject: email.subject,
-    html: email.html,
-    attachments: email.attachments,
-  });
+  const send = () =>
+    resend.emails.send({
+      from: env.RESEND_FROM_EMAIL,
+      to: email.to,
+      subject: email.subject,
+      html: email.html,
+      attachments: email.attachments,
+    });
+  let { error } = await send();
+  // Adding several people sends a burst. "Too fast" passes by itself; a spent daily quota doesn't.
+  for (let attempt = 1; error?.name === 'rate_limit_exceeded' && attempt <= 4; attempt++) {
+    await new Promise((resolve) => setTimeout(resolve, attempt * 1000));
+    ({ error } = await send());
+  }
   if (error) {
     // The reason goes to the log, not to the person: it names our sender setup, not their mistake.
     console.error(`[email] send failed: ${error.name}: ${error.message}`);
@@ -96,6 +103,50 @@ export function buildInvitationEmail(params: Omit<SendInvitationEmailParams, 'to
 export async function sendInvitationEmail(params: SendInvitationEmailParams) {
   const { subject, html } = buildInvitationEmail(params);
   await deliver({ to: params.to, subject, html, devNote: `Accept URL: ${params.acceptUrl}` });
+}
+
+/** `example.com` is reserved for examples and can never receive mail — and it is where every
+ * seeded account lives. Writing to them would only bounce, and bounces count against the sender. */
+export const isUndeliverable = (email: string) => email.toLowerCase().endsWith('@example.com');
+
+interface SendAddedEmailParams {
+  to: string;
+  /** The reader's own language: unlike an invitee, they have an account that says. */
+  locale: Locale;
+  leaderName: string;
+  groupName: string;
+  /** Set when they were added to one event as a visitor, rather than to the group. */
+  eventTitle?: string;
+  /** Whether calendar invitations are following this email. */
+  withCalendar: boolean;
+}
+
+export function buildAddedEmail(params: Omit<SendAddedEmailParams, 'to'>) {
+  const { locale, eventTitle } = params;
+  const subject = emailText(locale, eventTitle ? 'addedToEventSubject' : 'addedToGroupSubject', {
+    leader: isolate(params.leaderName),
+    group: isolate(params.groupName),
+    title: isolate(eventTitle ?? ''),
+  });
+  const intro = emailText(locale, eventTitle ? 'addedToEventIntro' : 'addedToGroupIntro', {
+    leader: bdi(params.leaderName),
+    group: `<strong>${bdi(params.groupName)}</strong>`,
+    title: `<strong>${bdi(eventTitle ?? '')}</strong>`,
+  });
+  const html = `
+    <div lang="${locale}" dir="${isRtlLocale(locale) ? 'rtl' : 'ltr'}">
+      <p>${intro}</p>
+      <p>${emailText(locale, 'addedOpenApp')}</p>
+      ${params.withCalendar ? `<p>${emailText(locale, 'addedCalendarFollows')}</p>` : ''}
+    </div>
+  `;
+  return { subject, html };
+}
+
+/** Tells someone with an account that a leader added them — nothing else would. */
+export async function sendAddedEmail(params: SendAddedEmailParams) {
+  const { subject, html } = buildAddedEmail(params);
+  await deliver({ to: params.to, subject, html, devNote: html });
 }
 
 /** The link a leader who signed up on their own has to open before they can create a group. */

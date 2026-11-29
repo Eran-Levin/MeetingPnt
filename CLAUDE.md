@@ -178,8 +178,14 @@ ordinary events in the same group, and they *do* take RSVPs.
 - **Someone the leader already knows is picked, not retyped** (MPNT-35). The portal's "Invite
   member" and "Invite a visitor" name fields list the people who are or were on any of that leader's
   rosters, or visited one of their events — never another leader's — narrowing by first name, then
-  last name. Picking fills the form; the leader still sends it. Left out: whoever is already on that
-  roster (or already visiting), and placeholders, who have no account of their own.
+  last name. One or several can be picked and are added together, one request each, so a refusal
+  doesn't hold back the rest (MPNT-36). A party hangs off one person, so it is offered only while at
+  most one is being added. Someone removed from this group is marked as such. Left out: whoever is
+  already on that roster (or already visiting), and placeholders, who have no account of their own.
+- **Being added is announced** (MPNT-36). Someone with an account who is added as a member or a
+  visitor gets an email in their own language saying who added them. If it can't be sent they stay
+  added and the leader is told. A visitor is only told about a published event that isn't over.
+  Copying a roster into a new group tells nobody.
 
 ## Member experience
 
@@ -204,7 +210,10 @@ ordinary events in the same group, and they *do* take RSVPs.
   the entry; deleting one that is still ahead sends a cancellation. This replaced "Add to
   calendar" buttons (portal event page, publish notification, event screen), which made a copy
   that never followed a reschedule — and having both would put the event on a calendar twice.
-  Things that are deliberate:
+  Someone who joins afterwards — added, or accepting an invitation — is sent what is already
+  published and still ahead (`prepareUpcomingForMember` / `prepareUpcomingForVisitor`), as the same
+  entries everyone else holds, so later changes reach them. A visitor to one day of a multi-day
+  event holds that day alone and is told separately when it changes. Things that are deliberate:
   - **The sender is MeetingPnt with the leader's name on it**, and the organiser address must be
     the one the mail comes from. Sending as the leader would need access to their mail account.
   - **It asks for no reply.** RSVP stays in the app; the calendar's own Yes/No goes nowhere, and

@@ -9,7 +9,7 @@ import {
 import type { Activity } from '@prisma/client';
 import { listFirstMeetingPoints } from '../../db/geo.js';
 import { prisma } from '../../db/prisma.js';
-import { bdi, senderAddress, sendCalendarEmail } from '../../lib/resendClient.js';
+import { bdi, isUndeliverable, senderAddress, sendCalendarEmail } from '../../lib/resendClient.js';
 import { displayName, toLocale } from '../../lib/userName.js';
 
 /**
@@ -27,6 +27,21 @@ export type CalendarChange = 'invited' | 'updated' | 'cancelled';
 
 /** Resend's default limit is two requests a second. */
 const SEND_GAP_MS = 600;
+
+/** Every calendar email goes through one line, so two changes at once still keep to the limit, and
+ * what was queued first arrives first. */
+let queue: Promise<void> = Promise.resolve();
+
+function enqueue(email: Parameters<typeof sendCalendarEmail>[0], logId: string) {
+  queue = queue.then(async () => {
+    try {
+      await sendCalendarEmail(email);
+    } catch (error) {
+      console.error(`[calendar] invitation to one recipient failed (${logId})`, error);
+    }
+    await new Promise((resolve) => setTimeout(resolve, SEND_GAP_MS));
+  });
+}
 
 /**
  * A calendar only accepts a change that is newer than what it holds, judged by this number. The
@@ -46,16 +61,19 @@ interface Recipient {
   locale: Locale;
 }
 
-/** `example.com` is reserved for examples and can never receive mail — and it is where every
- * seeded account lives. Writing to them would only bounce, and bounces count against the sender. */
-const isUndeliverable = (email: string) => email.toLowerCase().endsWith('@example.com');
-
 /**
  * Everyone whose calendar the event belongs on: the leader, the roster, and visitors to this one
  * event. Left out: placeholders — a roster slot for someone with no account has no real address —
  * and addresses that can't receive mail.
+ *
+ * `onlyTo` narrows it to particular people — someone added after the rest were invited.
+ * `visitorsOnly` is for one day of a multi-day event, which the roster holds as part of the whole.
  */
-async function recipientsOf(groupId: string, activityId?: string) {
+async function recipientsOf(
+  groupId: string,
+  activityId?: string,
+  options: { onlyTo?: string[]; visitorsOnly?: boolean } = {},
+) {
   const [group, guests] = await Promise.all([
     prisma.group.findUniqueOrThrow({
       where: { id: groupId },
@@ -71,12 +89,10 @@ async function recipientsOf(groupId: string, activityId?: string) {
   ]);
 
   const people = new Map<string, Recipient>();
-  for (const user of [
-    group.leader,
-    ...group.members.map((m) => m.user),
-    ...guests.map((g) => g.user),
-  ]) {
+  const roster = options.visitorsOnly ? [] : [group.leader, ...group.members.map((m) => m.user)];
+  for (const user of [...roster, ...guests.map((g) => g.user)]) {
     if (user.isPlaceholder || isUndeliverable(user.email)) continue;
+    if (options.onlyTo && !options.onlyTo.includes(user.id)) continue;
     people.set(user.id, {
       email: user.email,
       name: displayName(user),
@@ -132,13 +148,19 @@ function buildEmail(
  *
  * `seriesStarts` is given when a whole series is being published: `activity` is then its first
  * date and the rest ride along as repeats of the same entry.
+ *
+ * For a day of a multi-day event this reaches that day's visitors only.
  */
 export async function prepareCalendarInvitations(
   change: CalendarChange,
   activity: Activity,
   seriesStarts?: Date[],
+  onlyTo?: string[],
 ): Promise<{ count: number; send: () => void }> {
-  const { group, recipients } = await recipientsOf(activity.groupId, activity.id);
+  const { group, recipients } = await recipientsOf(activity.groupId, activity.id, {
+    onlyTo,
+    visitorsOnly: Boolean(activity.multiDayEventId),
+  });
   const [start] = await listFirstMeetingPoints([activity.id]);
 
   const inSeries = activity.seriesId && (seriesStarts || activity.invitedInstanceStart);
@@ -213,16 +235,7 @@ function compose(args: {
   }));
 
   const send = () => {
-    void (async () => {
-      for (const email of emails) {
-        try {
-          await sendCalendarEmail(email);
-        } catch (error) {
-          console.error(`[calendar] invitation to one recipient failed (${args.logId})`, error);
-        }
-        await new Promise((resolve) => setTimeout(resolve, SEND_GAP_MS));
-      }
-    })();
+    for (const email of emails) enqueue(email, args.logId);
   };
   return { count: emails.length, send };
 }
@@ -235,6 +248,7 @@ function compose(args: {
 export async function prepareMultiDayInvitations(
   change: CalendarChange,
   multiDayEventId: string,
+  onlyTo?: string[],
 ): Promise<{ count: number; send: () => void }> {
   const multiDay = await prisma.multiDayEvent.findUniqueOrThrow({
     where: { id: multiDayEventId },
@@ -244,7 +258,7 @@ export async function prepareMultiDayInvitations(
   const days = multiDay.days.filter((day) => day.status !== 'draft');
   if (days.length === 0) return { count: 0, send: () => {} };
 
-  const { group, recipients } = await recipientsOf(multiDay.groupId);
+  const { group, recipients } = await recipientsOf(multiDay.groupId, undefined, { onlyTo });
   const agenda = days.map((day, index) => `${index + 1}. ${day.title}`).join('\n');
   const event: CalendarEvent = {
     uid: multiDayUid(multiDay.id),
@@ -263,6 +277,112 @@ export async function prepareMultiDayInvitations(
     askReply: days.some((day) => day.requiresRsvp),
     logId: multiDay.id,
   });
+}
+
+/** Several prepared sends as one. A part that can't be prepared is logged and left out. */
+async function combine(
+  parts: Promise<{ count: number; send: () => void }>[],
+  logId: string,
+): Promise<{ count: number; send: () => void }> {
+  const ready = (await Promise.allSettled(parts)).flatMap((part) => {
+    if (part.status === 'fulfilled') return [part.value];
+    console.error(`[calendar] could not prepare invitations (${logId})`, part.reason);
+    return [];
+  });
+  return {
+    count: ready.reduce((sum, part) => sum + part.count, 0),
+    send: () => ready.forEach((part) => part.send()),
+  };
+}
+
+/** A change to days of a multi-day event, for the people visiting just those days. Their entry is
+ * the day itself, so the whole-event invitation doesn't reach them. Never throws. */
+export function prepareDayVisitorInvitations(change: CalendarChange, days: Activity[]) {
+  return combine(
+    days.map((day) => prepareCalendarInvitations(change, day)),
+    days[0]?.multiDayEventId ?? '',
+  );
+}
+
+/** One visitor's invitation to the event they were just added to, if it is still ahead. Never
+ * throws: being added doesn't depend on it. */
+export function prepareUpcomingForVisitor(activity: Activity, userId: string) {
+  const ahead =
+    activity.status === 'published' && !activity.endedAt && activity.endAt.getTime() > Date.now();
+  return combine(
+    ahead ? [prepareCalendarInvitations('invited', activity, undefined, [userId])] : [],
+    activity.id,
+  );
+}
+
+/**
+ * Everything already published and still ahead in a group, for one person who has just joined it —
+ * the same entries the others hold, so later changes reach this one too: an event on its own, a
+ * series as one repeating entry (plus any date since moved or rewritten), a multi-day event as one.
+ * Never throws.
+ */
+export async function prepareUpcomingForMember(
+  groupId: string,
+  userId: string,
+): Promise<{ count: number; send: () => void }> {
+  let ahead: Activity[];
+  try {
+    ahead = await prisma.activity.findMany({
+      where: { groupId, status: 'published', endedAt: null, endAt: { gt: new Date() } },
+      orderBy: { startAt: 'asc' },
+    });
+  } catch (error) {
+    console.error(`[calendar] could not list events for a new member (${groupId})`, error);
+    return { count: 0, send: () => {} };
+  }
+
+  const to = [userId];
+  const parts: Promise<{ count: number; send: () => void }>[] = [];
+  const multiDayIds = new Set<string>();
+  const series = new Map<string, (Activity & { invitedInstanceStart: Date })[]>();
+  for (const activity of ahead) {
+    const { seriesId, invitedInstanceStart } = activity;
+    if (activity.multiDayEventId) {
+      multiDayIds.add(activity.multiDayEventId);
+    } else if (seriesId && invitedInstanceStart) {
+      series.set(seriesId, [...(series.get(seriesId) ?? []), { ...activity, invitedInstanceStart }]);
+    } else {
+      parts.push(prepareCalendarInvitations('invited', activity, undefined, to));
+    }
+  }
+
+  for (const id of multiDayIds) parts.push(prepareMultiDayInvitations('invited', id, to));
+
+  for (const dates of series.values()) {
+    dates.sort((a, b) => a.invitedInstanceStart.getTime() - b.invitedInstanceStart.getTime());
+    const first = dates[0]!;
+    const length = (a: Activity) => a.endAt.getTime() - a.startAt.getTime();
+    // The repeating entry lists each date as it was first sent out, which is how later changes
+    // name it.
+    const asInvited = {
+      ...first,
+      startAt: first.invitedInstanceStart,
+      endAt: new Date(first.invitedInstanceStart.getTime() + length(first)),
+    };
+    parts.push(
+      prepareCalendarInvitations(
+        'invited',
+        asInvited,
+        dates.map((d) => d.invitedInstanceStart),
+        to,
+      ),
+    );
+    for (const date of dates) {
+      const differs =
+        date.startAt.getTime() !== date.invitedInstanceStart.getTime() ||
+        length(date) !== length(first) ||
+        date.title !== first.title ||
+        date.description !== first.description;
+      if (differs) parts.push(prepareCalendarInvitations('invited', date, undefined, to));
+    }
+  }
+
+  return combine(parts, groupId);
 }
 
 /** Prepare and send a multi-day event's invitation, never throwing. */

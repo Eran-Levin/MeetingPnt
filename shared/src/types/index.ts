@@ -127,6 +127,8 @@ export interface InviteCandidate {
   lastName: string;
   email: string;
   phone: string | null;
+  /** Taken off this group's roster before — adding them brings them back. */
+  removedFromGroup: boolean;
 }
 
 export interface InvitationPreview {

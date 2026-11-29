@@ -8,7 +8,9 @@ import { apiFetch } from './client.js';
 
 export const activityInvitationsApi = {
   invite: (activityId: string, dto: InviteMemberDto) =>
-    apiFetch<{ type: 'added' } | { type: 'invited'; invitation: Invitation }>(
+    apiFetch<
+      { type: 'added'; emailFailed: boolean } | { type: 'invited'; invitation: Invitation }
+    >(
       `/api/activities/${activityId}/invitations`,
       { method: 'POST', body: dto },
     ),
