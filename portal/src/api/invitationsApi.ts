@@ -1,4 +1,9 @@
-import type { Invitation, InvitationPreview, InviteMemberDto } from '@meetingpnt/shared';
+import type {
+  Invitation,
+  InvitationPreview,
+  InviteCandidate,
+  InviteMemberDto,
+} from '@meetingpnt/shared';
 import { apiFetch } from './client.js';
 
 export const invitationsApi = {
@@ -12,6 +17,8 @@ export const invitationsApi = {
     ),
   listPending: (groupId: string) =>
     apiFetch<{ invitations: Invitation[] }>(`/api/groups/${groupId}/invitations`),
+  listCandidates: (groupId: string) =>
+    apiFetch<{ candidates: InviteCandidate[] }>(`/api/groups/${groupId}/invitations/candidates`),
   revoke: (invitationId: string) =>
     apiFetch<void>(`/api/invitations/${invitationId}`, { method: 'DELETE' }),
 };

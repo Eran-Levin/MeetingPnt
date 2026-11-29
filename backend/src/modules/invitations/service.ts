@@ -3,6 +3,7 @@ import type {
   InviteMemberDto,
   Invitation as SharedInvitation,
   InvitationPreview,
+  InviteCandidate,
   Party as SharedParty,
   PartyMemberDto,
 } from '@meetingpnt/shared';
@@ -392,6 +393,65 @@ export async function listActivityGuests(activityId: string, requesterId: string
     createdAt: g.createdAt.toISOString(),
     user: { id: g.user.id, name: displayName(g.user), email: g.user.email },
   }));
+}
+
+/**
+ * Everyone who is or was on one of this leader's rosters, or visited one of their events — never
+ * another leader's people. Placeholders are left out: there is no account of theirs to add.
+ */
+async function listKnownPeople(
+  leaderId: string,
+  excludedUserIds: string[],
+): Promise<InviteCandidate[]> {
+  const users = await prisma.user.findMany({
+    where: {
+      id: { notIn: [leaderId, ...excludedUserIds] },
+      isPlaceholder: false,
+      OR: [
+        { groupMemberships: { some: { group: { leaderId } } } },
+        { activityGuestOf: { some: { activity: { group: { leaderId } } } } },
+      ],
+    },
+    orderBy: [{ firstName: 'asc' }, { lastName: 'asc' }],
+  });
+  return users.map((u) => ({
+    userId: u.id,
+    firstName: u.firstName,
+    lastName: u.lastName,
+    email: u.email,
+    phone: u.phone,
+  }));
+}
+
+async function listActiveMemberIds(groupId: string) {
+  const members = await prisma.groupMember.findMany({
+    where: { groupId, status: 'active' },
+    select: { userId: true },
+  });
+  return members.map((m) => m.userId);
+}
+
+/** Known people who could be added to this group: everyone not on its roster now. */
+export async function listMemberCandidates(groupId: string, requesterId: string) {
+  await assertGroupLeader(groupId, requesterId);
+  return listKnownPeople(requesterId, await listActiveMemberIds(groupId));
+}
+
+/** Known people who could visit this event: neither on the group's roster nor already a visitor. */
+export async function listVisitorCandidates(activityId: string, requesterId: string) {
+  const activity = await prisma.activity.findUnique({ where: { id: activityId } });
+  if (!activity) {
+    throw new HttpError(404, 'activity_not_found');
+  }
+  await assertGroupLeader(activity.groupId, requesterId);
+  const guests = await prisma.activityGuest.findMany({
+    where: { activityId },
+    select: { userId: true },
+  });
+  return listKnownPeople(requesterId, [
+    ...(await listActiveMemberIds(activity.groupId)),
+    ...guests.map((g) => g.userId),
+  ]);
 }
 
 export async function listPendingInvitations(groupId: string, requesterId: string) {

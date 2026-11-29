@@ -119,6 +119,16 @@ export interface ActivityGuestWithUser extends ActivityGuest {
   user: Pick<User, 'id' | 'name' | 'email'>;
 }
 
+/** Someone the leader already knows, offered when adding a member or a visitor so their details
+ * are picked rather than retyped. */
+export interface InviteCandidate {
+  userId: string;
+  firstName: string;
+  lastName: string;
+  email: string;
+  phone: string | null;
+}
+
 export interface InvitationPreview {
   email: string;
   /** What the leader entered when inviting — the sign-up form starts from these. */
