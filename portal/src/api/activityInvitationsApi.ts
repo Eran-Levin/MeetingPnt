@@ -1,4 +1,9 @@
-import type { ActivityGuestWithUser, Invitation, InviteMemberDto } from '@meetingpnt/shared';
+import type {
+  ActivityGuestWithUser,
+  Invitation,
+  InviteCandidate,
+  InviteMemberDto,
+} from '@meetingpnt/shared';
 import { apiFetch } from './client.js';
 
 export const activityInvitationsApi = {
@@ -9,6 +14,10 @@ export const activityInvitationsApi = {
     ),
   listPending: (activityId: string) =>
     apiFetch<{ invitations: Invitation[] }>(`/api/activities/${activityId}/invitations`),
+  listCandidates: (activityId: string) =>
+    apiFetch<{ candidates: InviteCandidate[] }>(
+      `/api/activities/${activityId}/invitations/candidates`,
+    ),
   listGuests: (activityId: string) =>
     apiFetch<{ guests: ActivityGuestWithUser[] }>(`/api/activities/${activityId}/guests`),
 };

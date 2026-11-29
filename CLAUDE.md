@@ -175,6 +175,11 @@ ordinary events in the same group, and they *do* take RSVPs.
 - **Visitors** (`ActivityGuest`) attend one activity without joining the group. They appear in the
   RSVP dashboard tagged as visitors, including those who haven't replied yet — a visitor with no
   RSVP row is synthesised into the list so an invitation is never invisible.
+- **Someone the leader already knows is picked, not retyped** (MPNT-35). The portal's "Invite
+  member" and "Invite a visitor" name fields list the people who are or were on any of that leader's
+  rosters, or visited one of their events — never another leader's — narrowing by first name, then
+  last name. Picking fills the form; the leader still sends it. Left out: whoever is already on that
+  roster (or already visiting), and placeholders, who have no account of their own.
 
 ## Member experience
 

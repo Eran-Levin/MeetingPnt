@@ -5,6 +5,7 @@ import { isolate } from '@meetingpnt/shared';
 import { apiErrorMessage, useTranslation } from '../i18n/index.js';
 import { Button } from './ui/Button.js';
 import { Card } from './ui/Card.js';
+import { PersonNameFields } from './PersonNameFields.js';
 
 interface Props {
   activityId: string;
@@ -35,6 +36,11 @@ export function ActivityVisitorsPanel({ activityId }: Props) {
     queryFn: () => activityInvitationsApi.listPending(activityId),
   });
 
+  const candidatesQuery = useQuery({
+    queryKey: ['activities', activityId, 'candidates'],
+    queryFn: () => activityInvitationsApi.listCandidates(activityId),
+  });
+
   async function handleInvite(e: React.FormEvent) {
     e.preventDefault();
     setMessage(null);
@@ -59,6 +65,7 @@ export function ActivityVisitorsPanel({ activityId }: Props) {
       setPhone('');
       queryClient.invalidateQueries({ queryKey: ['activities', activityId, 'rsvps'] });
       queryClient.invalidateQueries({ queryKey: ['activities', activityId, 'invitations'] });
+      queryClient.invalidateQueries({ queryKey: ['activities', activityId, 'candidates'] });
     } catch (err) {
       setError(apiErrorMessage(err, t('event.visitorFailed')));
     } finally {
@@ -86,22 +93,20 @@ export function ActivityVisitorsPanel({ activityId }: Props) {
       </p>
 
       <form onSubmit={handleInvite} className="mt-3 flex flex-col gap-2">
-        <div className="grid grid-cols-1 gap-2 sm:grid-cols-2">
-          <input
-            placeholder={t('common.firstName')}
-            value={firstName}
-            onChange={(e) => setFirstName(e.target.value)}
-            required
-            className={fieldClass}
-          />
-          <input
-            placeholder={t('common.lastName')}
-            value={lastName}
-            onChange={(e) => setLastName(e.target.value)}
-            required
-            className={fieldClass}
-          />
-        </div>
+        <PersonNameFields
+          compact
+          className="gap-2"
+          people={candidatesQuery.data?.candidates ?? []}
+          firstName={firstName}
+          lastName={lastName}
+          email={email}
+          onChange={(fields) => {
+            if (fields.firstName !== undefined) setFirstName(fields.firstName);
+            if (fields.lastName !== undefined) setLastName(fields.lastName);
+            if (fields.email !== undefined) setEmail(fields.email);
+            if (fields.phone !== undefined) setPhone(fields.phone);
+          }}
+        />
         <div className="grid grid-cols-1 gap-2 sm:grid-cols-2">
           <input
             type="email"

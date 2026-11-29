@@ -18,6 +18,7 @@ import { EmptyState, SkeletonRows } from '../../components/ui/Skeleton.js';
 import { TextField } from '../../components/ui/TextField.js';
 import { useToast } from '../../components/ui/Toast.js';
 import { MultiDayActions } from '../../components/MultiDayActions.js';
+import { PersonNameFields } from '../../components/PersonNameFields.js';
 import { TimeZoneField } from '../../components/TimeZoneField.js';
 import { useAuthStore } from '../../store/authStore.js';
 
@@ -67,6 +68,12 @@ export function GroupDetailPage() {
 
   const isLeader = groupQuery.data?.group.leaderId === currentUser?.id;
 
+  const candidatesQuery = useQuery({
+    queryKey: ['groups', groupId, 'candidates'],
+    queryFn: () => invitationsApi.listCandidates(groupId),
+    enabled: isLeader,
+  });
+
   async function handleInvite(e: React.FormEvent) {
     e.preventDefault();
     setInviteMessage(null);
@@ -102,6 +109,7 @@ export function GroupDetailPage() {
       setPartyName('');
       queryClient.invalidateQueries({ queryKey: ['groups', groupId, 'members'] });
       queryClient.invalidateQueries({ queryKey: ['groups', groupId, 'invitations'] });
+      queryClient.invalidateQueries({ queryKey: ['groups', groupId, 'candidates'] });
     } catch (err) {
       setInviteError(apiErrorMessage(err, t('groupPage.inviteFailed')));
     } finally {
@@ -112,6 +120,7 @@ export function GroupDetailPage() {
   async function handleRemoveMember(userId: string) {
     await groupsApi.removeMember(groupId, userId);
     queryClient.invalidateQueries({ queryKey: ['groups', groupId, 'members'] });
+    queryClient.invalidateQueries({ queryKey: ['groups', groupId, 'candidates'] });
   }
 
   async function handleRevoke(invitationId: string) {
@@ -331,20 +340,19 @@ export function GroupDetailPage() {
               {/* The leader already knows who they're adding, so the roster is complete from the
                   moment the invitation goes out rather than after the invitee signs up. */}
               <form onSubmit={handleInvite} className="flex flex-col gap-3">
-                <div className="grid grid-cols-1 gap-3 sm:grid-cols-2">
-                  <TextField
-                    label={t('common.firstName')}
-                    value={firstName}
-                    onChange={(e) => setFirstName(e.target.value)}
-                    required
-                  />
-                  <TextField
-                    label={t('common.lastName')}
-                    value={lastName}
-                    onChange={(e) => setLastName(e.target.value)}
-                    required
-                  />
-                </div>
+                <PersonNameFields
+                  className="gap-3"
+                  people={candidatesQuery.data?.candidates ?? []}
+                  firstName={firstName}
+                  lastName={lastName}
+                  email={email}
+                  onChange={(fields) => {
+                    if (fields.firstName !== undefined) setFirstName(fields.firstName);
+                    if (fields.lastName !== undefined) setLastName(fields.lastName);
+                    if (fields.email !== undefined) setEmail(fields.email);
+                    if (fields.phone !== undefined) setPhone(fields.phone);
+                  }}
+                />
                 <div className="grid grid-cols-1 gap-3 sm:grid-cols-2">
                   <TextField
                     label={t('common.email')}
