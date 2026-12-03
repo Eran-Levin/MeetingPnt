@@ -185,8 +185,15 @@ export function GroupDetailPage() {
     }
   }
 
-  async function handleRemoveMember(userId: string) {
-    await groupsApi.removeMember(groupId, userId);
+  async function handleRemoveMember(member: GroupMemberWithUser) {
+    const confirmed = window.confirm(
+      t('groupPage.confirmRemove', {
+        name: isolate(member.user.name),
+        group: isolate(groupQuery.data?.group.name ?? ''),
+      }),
+    );
+    if (!confirmed) return;
+    await groupsApi.removeMember(groupId, member.userId);
     queryClient.invalidateQueries({ queryKey: ['groups', groupId, 'members'] });
     queryClient.invalidateQueries({ queryKey: ['groups', groupId, 'candidates'] });
   }
@@ -368,7 +375,7 @@ export function GroupDetailPage() {
                   member={member}
                   isLeader={isLeader}
                   isGroupLeader={member.userId === groupQuery.data?.group.leaderId}
-                  onRemove={() => handleRemoveMember(member.userId)}
+                  onRemove={() => handleRemoveMember(member)}
                 />
               ))}
               {partyOrder.map((partyId) => {
@@ -385,7 +392,7 @@ export function GroupDetailPage() {
                         member={member}
                         isLeader={isLeader}
                         isGroupLeader={member.userId === groupQuery.data?.group.leaderId}
-                        onRemove={() => handleRemoveMember(member.userId)}
+                        onRemove={() => handleRemoveMember(member)}
                         indented
                         isRep={member.party?.isRep}
                       />

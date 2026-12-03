@@ -495,6 +495,8 @@ export const en = {
     deleting: 'Deleting…',
     confirmDelete:
       'Delete "{{name}}"? This removes the group, its roster, activities, and meeting points. This cannot be undone.',
+    confirmRemove:
+      'Remove {{name}} from “{{group}}”? They will no longer see the group or its events. You can add them again later.',
     roster: 'Roster',
     partyOf: 'Party of {{count}}',
     emptyHeadline: 'Nobody on the roster yet',
