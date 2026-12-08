@@ -23,7 +23,9 @@ import { displayName, toLocale } from '../../lib/userName.js';
  * background, and errors are logged.
  */
 
-export type CalendarChange = 'invited' | 'updated' | 'cancelled';
+/** `removed` takes an entry off one calendar as `cancelled` does, but the event itself goes ahead:
+ * the person was taken off the group, and the email has to say that. */
+export type CalendarChange = 'invited' | 'updated' | 'cancelled' | 'removed';
 
 /** Resend's default limit is two requests a second. */
 const SEND_GAP_MS = 600;
@@ -108,15 +110,13 @@ function buildEmail(
   names: { leader: string; group: string; title: string },
   options: { dates: number; askReply: boolean },
 ) {
-  const subject = emailText(
-    locale,
-    change === 'invited'
-      ? 'eventInvitedSubject'
-      : change === 'updated'
-        ? 'eventUpdatedSubject'
-        : 'eventCancelledSubject',
-    { title: isolate(names.title) },
-  );
+  const subjectKey = {
+    invited: 'eventInvitedSubject',
+    updated: 'eventUpdatedSubject',
+    cancelled: 'eventCancelledSubject',
+    removed: 'eventRemovedSubject',
+  } as const;
+  const subject = emailText(locale, subjectKey[change], { title: isolate(names.title) });
 
   const params = {
     leader: bdi(names.leader),
@@ -126,11 +126,13 @@ function buildEmail(
   const intro =
     change === 'cancelled'
       ? emailText(locale, 'eventCancelledIntro', params)
-      : change === 'updated'
-        ? emailText(locale, 'eventUpdatedIntro', params)
-        : options.dates > 1
-          ? emailText(locale, 'seriesInvitedIntro', { ...params, count: options.dates })
-          : emailText(locale, 'eventInvitedIntro', params);
+      : change === 'removed'
+        ? emailText(locale, 'eventRemovedIntro', params)
+        : change === 'updated'
+          ? emailText(locale, 'eventUpdatedIntro', params)
+          : options.dates > 1
+            ? emailText(locale, 'seriesInvitedIntro', { ...params, count: options.dates })
+            : emailText(locale, 'eventInvitedIntro', params);
 
   const html = `
     <div lang="${locale}" dir="${isRtlLocale(locale) ? 'rtl' : 'ltr'}">
@@ -209,6 +211,8 @@ function compose(args: {
   const { change, event, group, recipients } = args;
   const leader = displayName(group.leader);
   const sequence = sequenceNow();
+  const method =
+    change === 'cancelled' || change === 'removed' ? ('cancel' as const) : ('request' as const);
 
   const emails = recipients.map((recipient) => ({
     to: recipient.email,
@@ -222,9 +226,9 @@ function compose(args: {
         askReply: change === 'invited' && args.askReply && recipient.email !== group.leader.email,
       },
     ),
-    method: change === 'cancelled' ? ('cancel' as const) : ('request' as const),
+    method,
     ics: buildIcsInvitation({
-      method: change === 'cancelled' ? 'cancel' : 'request',
+      method,
       event,
       sequence,
       organizer: { name: leader, email: senderAddress },
@@ -315,6 +319,56 @@ export function prepareUpcomingForVisitor(activity: Activity, userId: string) {
   );
 }
 
+type SeriesDate = Activity & { invitedInstanceStart: Date };
+
+/**
+ * What a group has published and still ahead, as the calendar entries it makes up: events on their
+ * own, multi-day events, and each series with its remaining dates in the order they were sent out.
+ */
+async function entriesAhead(groupId: string) {
+  const ahead = await prisma.activity.findMany({
+    where: { groupId, status: 'published', endedAt: null, endAt: { gt: new Date() } },
+    orderBy: { startAt: 'asc' },
+  });
+
+  const singles: Activity[] = [];
+  const multiDayIds = new Set<string>();
+  const series = new Map<string, SeriesDate[]>();
+  for (const activity of ahead) {
+    const { seriesId, invitedInstanceStart } = activity;
+    if (activity.multiDayEventId) {
+      multiDayIds.add(activity.multiDayEventId);
+    } else if (seriesId && invitedInstanceStart) {
+      series.set(seriesId, [...(series.get(seriesId) ?? []), { ...activity, invitedInstanceStart }]);
+    } else {
+      singles.push(activity);
+    }
+  }
+  for (const dates of series.values()) {
+    dates.sort((a, b) => a.invitedInstanceStart.getTime() - b.invitedInstanceStart.getTime());
+  }
+  return { singles, multiDayIds: [...multiDayIds], series: [...series.values()] };
+}
+
+const lengthOf = (a: Activity) => a.endAt.getTime() - a.startAt.getTime();
+
+/** A series' one repeating entry. It lists each date as it was first sent out, which is how later
+ * changes name it. */
+function prepareSeriesEntry(change: CalendarChange, dates: SeriesDate[], onlyTo: string[]) {
+  const first = dates[0]!;
+  const asInvited = {
+    ...first,
+    startAt: first.invitedInstanceStart,
+    endAt: new Date(first.invitedInstanceStart.getTime() + lengthOf(first)),
+  };
+  return prepareCalendarInvitations(
+    change,
+    asInvited,
+    dates.map((d) => d.invitedInstanceStart),
+    onlyTo,
+  );
+}
+
 /**
  * Everything already published and still ahead in a group, for one person who has just joined it —
  * the same entries the others hold, so later changes reach this one too: an event on its own, a
@@ -325,61 +379,75 @@ export async function prepareUpcomingForMember(
   groupId: string,
   userId: string,
 ): Promise<{ count: number; send: () => void }> {
-  let ahead: Activity[];
+  const to = [userId];
+  let parts: Promise<{ count: number; send: () => void }>[];
   try {
-    ahead = await prisma.activity.findMany({
-      where: { groupId, status: 'published', endedAt: null, endAt: { gt: new Date() } },
-      orderBy: { startAt: 'asc' },
-    });
+    const { singles, multiDayIds, series } = await entriesAhead(groupId);
+    parts = [
+      ...singles.map((a) => prepareCalendarInvitations('invited', a, undefined, to)),
+      ...multiDayIds.map((id) => prepareMultiDayInvitations('invited', id, to)),
+    ];
+    for (const dates of series) {
+      const first = dates[0]!;
+      parts.push(prepareSeriesEntry('invited', dates, to));
+      for (const date of dates) {
+        const differs =
+          date.startAt.getTime() !== date.invitedInstanceStart.getTime() ||
+          lengthOf(date) !== lengthOf(first) ||
+          date.title !== first.title ||
+          date.description !== first.description;
+        if (differs) parts.push(prepareCalendarInvitations('invited', date, undefined, to));
+      }
+    }
   } catch (error) {
     console.error(`[calendar] could not list events for a new member (${groupId})`, error);
     return { count: 0, send: () => {} };
   }
 
+  return combine(parts, groupId);
+}
+
+/**
+ * The other way round: takes those entries off the calendar of someone being removed from the group,
+ * who would otherwise keep them for good — later changes go to the roster only. What they are still
+ * visiting stays. Call it BEFORE the removal, since only someone on the roster is found as a
+ * recipient, and send after. Never throws.
+ */
+export async function prepareRemovalForMember(
+  groupId: string,
+  userId: string,
+): Promise<{ count: number; send: () => void }> {
   const to = [userId];
-  const parts: Promise<{ count: number; send: () => void }>[] = [];
-  const multiDayIds = new Set<string>();
-  const series = new Map<string, (Activity & { invitedInstanceStart: Date })[]>();
-  for (const activity of ahead) {
-    const { seriesId, invitedInstanceStart } = activity;
-    if (activity.multiDayEventId) {
-      multiDayIds.add(activity.multiDayEventId);
-    } else if (seriesId && invitedInstanceStart) {
-      series.set(seriesId, [...(series.get(seriesId) ?? []), { ...activity, invitedInstanceStart }]);
-    } else {
-      parts.push(prepareCalendarInvitations('invited', activity, undefined, to));
+  let parts: Promise<{ count: number; send: () => void }>[];
+  try {
+    const [{ singles, multiDayIds, series }, visits] = await Promise.all([
+      entriesAhead(groupId),
+      prisma.activityGuest.findMany({
+        where: { userId, activity: { groupId } },
+        select: { activityId: true },
+      }),
+    ]);
+    const visiting = new Set(visits.map((v) => v.activityId));
+    // A visitor to one day of a multi-day event holds that day as an entry of its own, so the
+    // whole-event entry goes either way.
+    parts = [
+      ...singles
+        .filter((a) => !visiting.has(a.id))
+        .map((a) => prepareCalendarInvitations('removed', a, undefined, to)),
+      ...multiDayIds.map((id) => prepareMultiDayInvitations('removed', id, to)),
+    ];
+    for (const dates of series) {
+      const others = dates.filter((d) => !visiting.has(d.id));
+      // A visited date lives inside the series' entry, so then the others come off one by one.
+      if (others.length === dates.length) {
+        parts.push(prepareSeriesEntry('removed', dates, to));
+      } else {
+        parts.push(...others.map((d) => prepareCalendarInvitations('removed', d, undefined, to)));
+      }
     }
-  }
-
-  for (const id of multiDayIds) parts.push(prepareMultiDayInvitations('invited', id, to));
-
-  for (const dates of series.values()) {
-    dates.sort((a, b) => a.invitedInstanceStart.getTime() - b.invitedInstanceStart.getTime());
-    const first = dates[0]!;
-    const length = (a: Activity) => a.endAt.getTime() - a.startAt.getTime();
-    // The repeating entry lists each date as it was first sent out, which is how later changes
-    // name it.
-    const asInvited = {
-      ...first,
-      startAt: first.invitedInstanceStart,
-      endAt: new Date(first.invitedInstanceStart.getTime() + length(first)),
-    };
-    parts.push(
-      prepareCalendarInvitations(
-        'invited',
-        asInvited,
-        dates.map((d) => d.invitedInstanceStart),
-        to,
-      ),
-    );
-    for (const date of dates) {
-      const differs =
-        date.startAt.getTime() !== date.invitedInstanceStart.getTime() ||
-        length(date) !== length(first) ||
-        date.title !== first.title ||
-        date.description !== first.description;
-      if (differs) parts.push(prepareCalendarInvitations('invited', date, undefined, to));
-    }
+  } catch (error) {
+    console.error(`[calendar] could not list events for a removed member (${groupId})`, error);
+    return { count: 0, send: () => {} };
   }
 
   return combine(parts, groupId);

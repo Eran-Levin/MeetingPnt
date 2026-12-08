@@ -14,6 +14,7 @@ import { prisma } from '../../db/prisma.js';
 import { shiftDays } from '../../lib/shiftDays.js';
 import { displayName } from '../../lib/userName.js';
 import { HttpError } from '../../middleware/errorHandler.js';
+import { prepareRemovalForMember } from '../calendar/invitations.js';
 
 const STATUS_ORDER: Record<Group['status'], number> = {
   planned: 0,
@@ -411,5 +412,8 @@ export async function removeMember(groupId: string, targetUserId: string, reques
     throw new HttpError(404, 'member_not_found');
   }
 
+  // Read while they are still on the roster, sent once they are off it.
+  const calendar = await prepareRemovalForMember(groupId, targetUserId);
   await prisma.groupMember.update({ where: { id: membership.id }, data: { status: 'removed' } });
+  calendar.send();
 }

@@ -213,7 +213,13 @@ ordinary events in the same group, and they *do* take RSVPs.
   Someone who joins afterwards — added, or accepting an invitation — is sent what is already
   published and still ahead (`prepareUpcomingForMember` / `prepareUpcomingForVisitor`), as the same
   entries everyone else holds, so later changes reach them. A visitor to one day of a multi-day
-  event holds that day alone and is told separately when it changes. Things that are deliberate:
+  event holds that day alone and is told separately when it changes.
+  **Being removed from the group takes those entries off again** (`prepareRemovalForMember`):
+  later changes go to the roster only, so they would otherwise sit there for good, wrong. The
+  email says they were removed, not that the event was cancelled. What they are still visiting
+  stays. A series or a trip under way goes as one entry, past dates included — unless they are
+  visiting a date of that series, when the other dates come off one at a time. Things that are
+  deliberate:
   - **The sender is MeetingPnt with the leader's name on it**, and the organiser address must be
     the one the mail comes from. Sending as the leader would need access to their mail account.
   - **It asks for no reply.** RSVP stays in the app; the calendar's own Yes/No goes nowhere, and
