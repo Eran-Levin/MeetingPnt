@@ -1,6 +1,6 @@
 import { Link, useLocation } from 'react-router-dom';
 import { authApi } from '../api/authApi.js';
-import { LOCALES, type Locale } from '@meetingpnt/shared';
+import { canLead, LOCALES, type Locale } from '@meetingpnt/shared';
 import { usersApi } from '../api/usersApi.js';
 import { useTranslation } from '../i18n/index.js';
 import { useAuthStore } from '../store/authStore.js';
@@ -41,7 +41,7 @@ export function AppHeader() {
         </Link>
 
         <nav className="flex items-center gap-1">
-          {(user?.role === 'leader' || user?.role === 'admin') && (
+          {canLead(user?.role) && (
             <>
               <NavLink to="/groups" active={pathname.startsWith('/groups')}>
                 {t('tabs.groups')}
@@ -56,10 +56,20 @@ export function AppHeader() {
               </NavLink>
             </>
           )}
-          {user?.role === 'admin' && (
-            <NavLink to="/admin/users" active={pathname.startsWith('/admin')}>
-              {t('portal.nav.users')}
+          {user?.role === 'operator' && (
+            <NavLink to="/operator/leaders" active={pathname.startsWith('/operator')}>
+              {t('leaderList.nav')}
             </NavLink>
+          )}
+          {user?.role === 'admin' && (
+            <>
+              <NavLink to="/admin/users" active={pathname.startsWith('/admin/users')}>
+                {t('portal.nav.users')}
+              </NavLink>
+              <NavLink to="/admin/companies" active={pathname.startsWith('/admin/companies')}>
+                {t('companies.nav')}
+              </NavLink>
+            </>
           )}
         </nav>
 
@@ -79,7 +89,7 @@ export function AppHeader() {
             </select>
           )}
           {/* The leader's default zone: groups and events inherit it unless they set their own. */}
-          {user?.role === 'leader' && (
+          {(user?.role === 'leader' || user?.role === 'operator') && (
             <TimeZoneField
               ariaLabel={t('timeZone.label')}
               value={user.timeZone}

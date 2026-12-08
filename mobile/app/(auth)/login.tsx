@@ -1,4 +1,4 @@
-import { Link, useRouter } from 'expo-router';
+import { useRouter } from 'expo-router';
 import { useState } from 'react';
 import { StyleSheet, Text } from 'react-native';
 import { authApi } from '../../src/api/authApi';
@@ -35,9 +35,7 @@ export default function LoginScreen() {
       subtitle={t('auth.login.subtitle')}
       error={error}
       footer={
-        <Link href="/(auth)/register" style={[text.body, { color: color.accentText }]}>
-          {t('auth.login.noAccount')}
-        </Link>
+        <Text style={[text.body, styles.hint]}>{t('auth.login.noAccount')}</Text>
       }
     >
       <TextField
@@ -69,4 +67,5 @@ export default function LoginScreen() {
 
 const styles = StyleSheet.create({
   submit: { marginTop: space.sm },
+  hint: { color: color.textSecondary, textAlign: 'center' },
 });

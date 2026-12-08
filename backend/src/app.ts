@@ -7,6 +7,11 @@ import { uploadsRouter } from './lib/uploads.js';
 import { errorHandler } from './middleware/errorHandler.js';
 import { adminRouter } from './modules/admin/routes.js';
 import {
+  adminCompaniesRouter,
+  companyInvitationsRouter,
+  operatorRouter,
+} from './modules/companies/routes.js';
+import {
   activityAttendanceRouter,
   meetingPointAttendanceRouter,
 } from './modules/attendance/routes.js';
@@ -58,7 +63,10 @@ export function createApp() {
   app.use('/calendar', calendarFeedRouter);
 
   app.use('/api/auth', authRouter);
+  app.use('/api/admin/companies', adminCompaniesRouter);
   app.use('/api/admin', adminRouter);
+  app.use('/api/operator', operatorRouter);
+  app.use('/api/company-invitations', companyInvitationsRouter);
   app.use('/api/groups', groupsRouter);
   app.use('/api/groups', chatRouter);
   app.use('/api/groups/:groupId/invitations', groupInvitationsRouter);

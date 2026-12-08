@@ -349,3 +349,28 @@ export interface LeaderLocationRequestResult {
    * just asked and the leader has been notified once for all of them. */
   notified: boolean;
 }
+
+/** Someone on a tour company's staff or on its list of leaders. */
+export interface CompanyPerson {
+  id: string;
+  email: string;
+  firstName: string;
+  lastName: string;
+  avatarUrl: string | null;
+  /** `invited` until they have an account — they were emailed a link to create one. */
+  status: 'invited' | 'active';
+}
+
+export interface Company {
+  id: string;
+  name: string;
+  staff: CompanyPerson[];
+}
+
+export interface CompanyInvitePreview {
+  companyName: string;
+  kind: 'staff' | 'leader';
+  email: string;
+  firstName: string;
+  lastName: string;
+}

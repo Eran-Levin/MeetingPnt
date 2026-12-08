@@ -31,6 +31,8 @@ export const registerSchema = z.object({
   // The portal's "start leading" sign-up. Ignored when an invitation token is present: an invited
   // person is a member of someone's group, not a new leader.
   asLeader: z.boolean().optional(),
+  // From a tour company's invitation link, for a new leader or office staff member.
+  companyInviteToken: z.string().optional(),
   locale: z.enum(LOCALES as [Locale, ...Locale[]]).optional(),
 });
 
@@ -41,7 +43,19 @@ export const loginSchema = z.object({
 
 // ---- admin ----
 export const roleElevationSchema = z.object({
-  role: z.enum(['admin', 'leader', 'user']),
+  role: z.enum(['admin', 'leader', 'operator', 'user']),
+});
+
+// ---- tour companies ----
+export const companySchema = z.object({
+  name: z.string().trim().min(1).max(120),
+});
+
+/** Adding someone to a company, as office staff or to its list of leaders. */
+export const companyPersonSchema = z.object({
+  email: z.string().trim().email(),
+  firstName: z.string({ required_error: 'first_name_required' }).trim().min(1, 'first_name_required'),
+  lastName: z.string({ required_error: 'last_name_required' }).trim().min(1, 'last_name_required'),
 });
 
 // ---- groups ----
@@ -284,3 +298,6 @@ export const updateAttendanceSchema = z.object({
 export const sendMessageSchema = z.object({
   body: z.string().max(2000).optional(),
 });
+
+export type CompanyDto = z.infer<typeof companySchema>;
+export type CompanyPersonDto = z.infer<typeof companyPersonSchema>;

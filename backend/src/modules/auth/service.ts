@@ -10,6 +10,7 @@ import { consumeInvitation, findPendingInvitationByToken } from '../invitations/
 import { toSharedUser } from '../../lib/userName.js';
 import type { User } from '@prisma/client';
 import { sendVerificationLink } from './emailVerification.js';
+import { assertInviteFor, claimCompanyInvites } from '../companies/service.js';
 
 async function issueTokens(user: User) {
   const accessToken = signAccessToken({ sub: user.id, role: user.role });
@@ -26,19 +27,74 @@ async function issueTokens(user: User) {
   return { accessToken, refreshToken: raw };
 }
 
+/**
+ * Signing up from a tour company's invitation link. The link proves the address, and what they
+ * become (leader or office staff) comes from the lists waiting for it.
+ */
+async function registerFromCompanyInvite(input: RegisterDto, companyInviteToken: string) {
+  await assertInviteFor(companyInviteToken, input.email);
+  const existing = await prisma.user.findUnique({ where: { email: input.email } });
+  // An account nobody confirmed doesn't outrank the person who holds the mailbox.
+  if (existing && !existing.isPlaceholder && existing.emailVerifiedAt) {
+    throw new HttpError(409, 'email_taken');
+  }
+
+  const data = {
+    passwordHash: await hashPassword(input.password),
+    firstName: input.firstName,
+    lastName: input.lastName,
+    emailVerifiedAt: new Date(),
+  };
+  // A placeholder or unconfirmed account is claimed in place, as in `register`. Whoever was signed
+  // in to it before is signed out.
+  if (existing) {
+    await prisma.$transaction([
+      prisma.refreshToken.deleteMany({ where: { userId: existing.id } }),
+      prisma.pushToken.deleteMany({ where: { userId: existing.id } }),
+    ]);
+  }
+  const created = existing
+    ? await prisma.user.update({
+        where: { id: existing.id },
+        data: { ...data, phone: input.phone ?? existing.phone, isPlaceholder: false },
+      })
+    : await prisma.user.create({
+        data: { ...data, email: input.email, phone: input.phone, locale: input.locale ?? 'en' },
+      });
+
+  await claimCompanyInvites(created.id);
+  const user = await prisma.user.findUniqueOrThrow({ where: { id: created.id } });
+  const tokens = await issueTokens(user);
+  return { user: toSharedUser(user), ...tokens };
+}
+
 export async function register(input: RegisterDto) {
+  if (input.companyInviteToken) {
+    return registerFromCompanyInvite(input, input.companyInviteToken);
+  }
+
+  // Every account starts from a link emailed to its address, or is a leader who then has to confirm
+  // it. A bare sign-up would be an address nobody has checked, treated as if somebody had.
+  const invitation = input.invitationToken
+    ? await findPendingInvitationByToken(input.invitationToken)
+    : null;
+  if (input.invitationToken) {
+    if (!invitation) throw new HttpError(410, 'invitation_expired');
+    if (invitation.email.toLowerCase() !== input.email.toLowerCase()) {
+      throw new HttpError(400, 'invitation_email_mismatch');
+    }
+  } else if (!input.asLeader) {
+    throw new HttpError(403, 'registration_needs_invitation');
+  }
+
   // A party member invited with an email already has a placeholder User waiting for them (so
   // the roster/RSVP/attendance already work for them) — registering claims that row in place
   // rather than creating a second account, which is why this runs before the usual
   // email-already-taken check below: the placeholder legitimately already owns that email.
   if (input.invitationToken) {
-    const invitation = await findPendingInvitationByToken(input.invitationToken);
     if (invitation?.claimsUserId) {
       const placeholder = await prisma.user.findUnique({ where: { id: invitation.claimsUserId } });
       if (placeholder?.isPlaceholder) {
-        if (invitation.email.toLowerCase() !== input.email.toLowerCase()) {
-          throw new HttpError(400, 'invitation_email_mismatch');
-        }
         const passwordHash = await hashPassword(input.password);
         const user = await prisma.user.update({
           where: { id: placeholder.id },
@@ -53,8 +109,10 @@ export async function register(input: RegisterDto) {
           },
         });
         await consumeInvitation(input.invitationToken, user.email, user.id);
-        const tokens = await issueTokens(user);
-        return { user: toSharedUser(user), ...tokens };
+        await claimCompanyInvites(user.id);
+        const current = await prisma.user.findUniqueOrThrow({ where: { id: user.id } });
+        const tokens = await issueTokens(current);
+        return { user: toSharedUser(current), ...tokens };
       }
     }
   }
@@ -66,15 +124,14 @@ export async function register(input: RegisterDto) {
 
   const passwordHash = await hashPassword(input.password);
   // Brought in by a leader (or a rep who was) — start in their language; the person can change it.
-  const inviterId = input.invitationToken
-    ? (await findPendingInvitationByToken(input.invitationToken))?.invitedBy
-    : undefined;
-  const inviter = inviterId
-    ? await prisma.user.findUnique({ where: { id: inviterId }, select: { locale: true } })
+  const inviter = invitation
+    ? await prisma.user.findUnique({
+        where: { id: invitation.invitedBy },
+        select: { locale: true },
+      })
     : null;
-  // Only a leader signing up on their own has an address nobody has vouched for; anyone else is
-  // here because a link was emailed to them.
-  const selfRegisteredLeader = Boolean(input.asLeader && !input.invitationToken);
+  // Without a link, this is "Start leading": the one address nobody has vouched for yet.
+  const selfRegisteredLeader = !input.invitationToken;
   const user = await prisma.user.create({
     data: {
       email: input.email,
@@ -96,12 +153,16 @@ export async function register(input: RegisterDto) {
     );
   }
 
+  let current = user;
   if (input.invitationToken) {
     await consumeInvitation(input.invitationToken, user.email, user.id);
+    // The link was sent to this address, so whatever else waits for it is theirs too.
+    await claimCompanyInvites(user.id);
+    current = await prisma.user.findUniqueOrThrow({ where: { id: user.id } });
   }
 
-  const tokens = await issueTokens(user);
-  return { user: toSharedUser(user), ...tokens };
+  const tokens = await issueTokens(current);
+  return { user: toSharedUser(current), ...tokens };
 }
 
 export async function login(input: LoginDto) {

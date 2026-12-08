@@ -5,6 +5,7 @@ import { prisma } from '../../db/prisma.js';
 import { sendVerificationEmail } from '../../lib/resendClient.js';
 import { toLocale, toSharedUser } from '../../lib/userName.js';
 import { HttpError } from '../../middleware/errorHandler.js';
+import { claimCompanyInvites } from '../companies/service.js';
 
 /**
  * Confirming an email address — asked of exactly one kind of account: a leader who signed up on
@@ -35,7 +36,7 @@ interface VerifyClaims {
 }
 
 export const needsVerification = (user: Pick<User, 'role' | 'emailVerifiedAt'>) =>
-  user.role === 'leader' && user.emailVerifiedAt === null;
+  (user.role === 'leader' || user.role === 'operator') && user.emailVerifiedAt === null;
 
 /** Sends (or re-sends) the confirmation link. Throws if the email can't leave. */
 export async function sendVerificationLink(user: User) {
@@ -76,9 +77,10 @@ export async function verifyEmail(token: string) {
   }
   if (user.emailVerifiedAt) return toSharedUser(user);
 
-  const verified = await prisma.user.update({
+  await prisma.user.update({
     where: { id: user.id },
     data: { emailVerifiedAt: new Date() },
   });
-  return toSharedUser(verified);
+  await claimCompanyInvites(user.id);
+  return toSharedUser(await prisma.user.findUniqueOrThrow({ where: { id: user.id } }));
 }
