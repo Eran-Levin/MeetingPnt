@@ -12,6 +12,7 @@ datasource db {
 enum UserRole {
   admin
   leader
+  operator
   user
 }
 
@@ -121,6 +122,7 @@ model User {
   messages              Message[]
   directMessagesSent    DirectMessage[]    @relation("DirectMessageSender")
   directMessagesGot     DirectMessage[]    @relation("DirectMessageRecipient")
+  companyEntries        CompanyPerson[]
 
   @@map("users")
 }
@@ -480,4 +482,45 @@ model LocationSnapshot {
 
   @@index([activityId, userId, createdAt(sort: Desc)])
   @@map("location_snapshots")
+}
+
+// A tour operator: markets and registers trips elsewhere, and assigns a leader to each.
+model Company {
+  id        String   @id @default(uuid())
+  name      String
+  createdAt DateTime @default(now()) @map("created_at")
+
+  people CompanyPerson[]
+
+  @@map("companies")
+}
+
+enum CompanyPersonKind {
+  staff
+  leader
+}
+
+// One entry on a company's office staff or on its list of leaders. userId is null while the person
+// has no account: the entry is then the invitation itself, and tokenHash is its link.
+model CompanyPerson {
+  id        String            @id @default(uuid())
+  companyId String            @map("company_id")
+  kind      CompanyPersonKind
+  userId    String?           @map("user_id")
+  email     String            @db.Citext
+  firstName String            @map("first_name")
+  lastName  String            @map("last_name")
+  tokenHash String?           @unique @map("token_hash")
+  expiresAt DateTime?         @map("expires_at")
+  // Staff only: the role they had before becoming an operator, given back on removal.
+  previousRole UserRole?      @map("previous_role")
+  createdAt DateTime          @default(now()) @map("created_at")
+
+  company Company @relation(fields: [companyId], references: [id], onDelete: Cascade)
+  user    User?   @relation(fields: [userId], references: [id], onDelete: Cascade)
+
+  @@unique([companyId, kind, email])
+  @@index([userId])
+  @@index([email])
+  @@map("company_people")
 }

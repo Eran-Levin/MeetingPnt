@@ -10,7 +10,7 @@ export const groupsRouter = Router();
 
 groupsRouter.use(authenticate);
 
-groupsRouter.post('/', requireRole('leader', 'admin'), requireVerifiedEmail, validate(createGroupSchema), async (req, res, next) => {
+groupsRouter.post('/', requireRole('leader', 'operator', 'admin'), requireVerifiedEmail, validate(createGroupSchema), async (req, res, next) => {
   try {
     const group = await groupsService.createGroup(req.user!.id, req.body);
     res.status(201).json({ group });
@@ -21,7 +21,7 @@ groupsRouter.post('/', requireRole('leader', 'admin'), requireVerifiedEmail, val
 
 groupsRouter.post(
   '/:id/duplicate',
-  requireRole('leader', 'admin'),
+  requireRole('leader', 'operator', 'admin'),
   requireVerifiedEmail,
   validate(duplicateGroupSchema),
   async (req, res, next) => {

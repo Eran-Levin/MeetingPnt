@@ -149,6 +149,37 @@ export async function sendAddedEmail(params: SendAddedEmailParams) {
   await deliver({ to: params.to, subject, html, devNote: html });
 }
 
+interface SendCompanyEmailParams {
+  to: string;
+  locale: Locale;
+  companyName: string;
+  /** Which of the company's lists they are on. */
+  kind: 'staff' | 'leader';
+  /** False for an invitation to create an account; true for someone who already has one. */
+  registered: boolean;
+  url: string;
+}
+
+/** A tour company put someone on its staff or its list of leaders. */
+export async function sendCompanyEmail(params: SendCompanyEmailParams) {
+  const { locale } = params;
+  const who = params.kind === 'staff' ? 'Staff' : 'Leader';
+  const key = params.registered ? (`companyAdded${who}` as const) : (`company${who}` as const);
+  const html = `
+    <div lang="${locale}" dir="${isRtlLocale(locale) ? 'rtl' : 'ltr'}">
+      <p>${emailText(locale, `${key}Intro`, { company: `<strong>${bdi(params.companyName)}</strong>` })}</p>
+      <p><a href="${escapeHtml(params.url)}">${emailText(locale, params.registered ? 'companySignIn' : 'companyRegister')}</a></p>
+      ${params.registered ? '' : `<p>${emailText(locale, 'invitationExpires')}</p>`}
+    </div>
+  `;
+  await deliver({
+    to: params.to,
+    subject: emailText(locale, `${key}Subject`, { company: isolate(params.companyName) }),
+    html,
+    devNote: `URL: ${params.url}`,
+  });
+}
+
 /** The link a leader who signed up on their own has to open before they can create a group. */
 export async function sendVerificationEmail(params: { to: string; verifyUrl: string; locale: Locale }) {
   const { locale } = params;

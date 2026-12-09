@@ -1,5 +1,5 @@
 import type { ActivityWithGroup } from '@meetingpnt/shared';
-import { formatActivityWhen, formatWeekdayShort, isolate, joinDot } from '@meetingpnt/shared';
+import { canLead, formatActivityWhen, formatWeekdayShort, isolate, joinDot } from '@meetingpnt/shared';
 import { useQuery, useQueryClient } from '@tanstack/react-query';
 import { useFocusEffect, useRouter } from 'expo-router';
 import { useCallback, useState } from 'react';
@@ -74,7 +74,7 @@ export default function CalendarScreen() {
   const [showPast, setShowPast] = useState(false);
   const [expandedEvents, setExpandedEvents] = useState<Set<string>>(new Set());
   const [replyingId, setReplyingId] = useState<string | null>(null);
-  const leads = user?.role === 'leader' || user?.role === 'admin';
+  const leads = canLead(user?.role);
 
   const { data, isFetching } = useQuery({
     queryKey: ['activities', 'mine'],

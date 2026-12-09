@@ -163,6 +163,11 @@ ordinary events in the same group, and they *do* take RSVPs.
   The link is a signed token, not a stored one, and uses its own secret so it can't double as a
   sign-in token. Accounts that existed before this were marked confirmed by the migration, and the
   seed marks its own (`example.com` can't receive mail).
+- **There is no open sign-up.** An account is created from an emailed link (group or tour-company
+  invitation) or by "Start leading" on the web, which then has to be confirmed; the server refuses
+  anything else, and the phone app has no register link. The phone's old one made accounts that
+  counted as confirmed with no email ever sent. An unconfirmed account gets no tour-company access:
+  it is sent the link like someone unregistered, and registering from it takes the account over.
 - **An email that can't be sent is an error, never a quiet success.** Everything goes through
   `deliver` in `backend/src/lib/resendClient.ts`, which throws `email_send_failed` when Resend
   refuses or — in production — when there is no API key. This was learned the hard way: with no
@@ -186,6 +191,15 @@ ordinary events in the same group, and they *do* take RSVPs.
   visitor gets an email in their own language saying who added them. If it can't be sent they stay
   added and the leader is told. A visitor is only told about a published event that isn't over.
   Copying a roster into a new group tells nobody.
+- **A tour operator is a company that assigns leaders** (MPNT-37). It markets and registers trips in
+  its own system; MeetingPnt takes over from the assigned leader. The admin manages companies and
+  their office staff (role `operator`, which does everything a leader does); staff manage the
+  company's list of leaders. Both lists are `CompanyPerson` rows — no `userId` means an invitation
+  to register is out. **Being on a list owns nothing**: removing someone leaves their account,
+  groups and events as they are. A waiting invitation is claimed only once the address is proven
+  (its link, a group invitation to that address, or email confirmation), never by a bare sign-up.
+  Built: the role and the leader list (MPNT-38). Next: departures, assignment and an upcoming-events
+  view (MPNT-39), then traveller CSV import (MPNT-40) — the rules for those are on the tickets.
 
 ## Member experience
 

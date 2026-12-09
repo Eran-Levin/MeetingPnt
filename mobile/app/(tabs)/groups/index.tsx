@@ -2,6 +2,7 @@ import { useQuery, useQueryClient } from '@tanstack/react-query';
 import { useRouter } from 'expo-router';
 import { useState } from 'react';
 import { Alert, Pressable, StyleSheet, Text, View } from 'react-native';
+import { canLead } from '@meetingpnt/shared';
 import { groupsApi } from '../../../src/api/groupsApi';
 import { apiErrorMessage, useLocale, useTranslation } from '../../../src/i18n';
 import { useAuthStore } from '../../../src/store/authStore';
@@ -34,7 +35,7 @@ export default function GroupsScreen() {
     queryFn: () => groupsApi.list(),
   });
 
-  const isLeaderOrAdmin = user?.role === 'leader' || user?.role === 'admin';
+  const isLeaderOrAdmin = canLead(user?.role);
 
   // "Closed" is a finished group — for a guide, the end of the trip. Planned and in-progress are
   // both still live concerns, so they sit together.

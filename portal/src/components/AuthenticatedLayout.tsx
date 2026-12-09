@@ -13,7 +13,8 @@ export function AuthenticatedLayout() {
 
   // A leader who has never picked a zone starts with this browser's. Groups and events inherit it,
   // so without one their times would have nothing to be read in.
-  const needsZone = user?.role === 'leader' && !user.timeZone;
+  const leads = user?.role === 'leader' || user?.role === 'operator';
+  const needsZone = leads && !user?.timeZone;
   useEffect(() => {
     if (!needsZone) return;
     usersApi
@@ -24,7 +25,7 @@ export function AuthenticatedLayout() {
 
   // A leader who signed up on their own gets this instead of the app until they confirm their
   // address. The header stays, so they can still change language or sign out.
-  if (user?.role === 'leader' && !user.emailVerified) {
+  if (leads && !user?.emailVerified) {
     return (
       <div className="min-h-screen bg-surface-sunken">
         <AppHeader />

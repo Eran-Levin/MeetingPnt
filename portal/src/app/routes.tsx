@@ -5,6 +5,8 @@ import { ToApp } from '../pages/ToApp.js';
 import { AuthenticatedLayout } from '../components/AuthenticatedLayout.js';
 import { RequireRole } from '../components/RequireRole.js';
 import { UsersPage } from '../pages/admin/UsersPage.js';
+import { CompaniesPage } from '../pages/admin/CompaniesPage.js';
+import { LeadersPage } from '../pages/operator/LeadersPage.js';
 import { ActivityCreatePage } from '../pages/leader/ActivityCreatePage.js';
 import { MultiDayCreatePage } from '../pages/leader/MultiDayCreatePage.js';
 import { AnalysisPage } from '../pages/leader/AnalysisPage.js';
@@ -30,7 +32,7 @@ const appRoutes: RouteObject[] = [
     element: <AuthenticatedLayout />,
     children: [
       {
-        element: <RequireRole roles={['leader', 'admin']} />,
+        element: <RequireRole roles={['leader', 'operator', 'admin']} />,
         children: [
           { path: '/groups', element: <GroupsPage /> },
           { path: '/activities', element: <ActivitiesPage /> },
@@ -43,7 +45,14 @@ const appRoutes: RouteObject[] = [
       },
       {
         element: <RequireRole roles={['admin']} />,
-        children: [{ path: '/admin/users', element: <UsersPage /> }],
+        children: [
+          { path: '/admin/users', element: <UsersPage /> },
+          { path: '/admin/companies', element: <CompaniesPage /> },
+        ],
+      },
+      {
+        element: <RequireRole roles={['operator']} />,
+        children: [{ path: '/operator/leaders', element: <LeadersPage /> }],
       },
     ],
   },

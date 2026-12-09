@@ -3,6 +3,7 @@ import { BottomTabBar, type BottomTabBarProps } from '@react-navigation/bottom-t
 import { Tabs } from 'expo-router';
 import { StyleSheet, View } from 'react-native';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
+import { canLead } from '@meetingpnt/shared';
 import { LiveActivityBar } from '../../src/components/LiveActivityBar';
 import { useTranslation } from '../../src/i18n';
 import { useAuthStore } from '../../src/store/authStore';
@@ -17,7 +18,7 @@ export default function TabsLayout() {
    * doesn't earn a permanent slot. With it hidden a member has one destination, so the tab bar
    * itself goes away and the calendar is simply the app.
    */
-  const leads = role === 'leader' || role === 'admin';
+  const leads = canLead(role);
 
   return (
     <Tabs
