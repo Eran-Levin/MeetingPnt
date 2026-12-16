@@ -61,6 +61,11 @@ export function LoginPage() {
         </form>
 
         <p className="mt-4 text-center text-sm">
+          <Link to="/forgot-password" className="text-accent-text hover:underline">
+            {t('auth.login.forgot')}
+          </Link>
+        </p>
+        <p className="mt-2 text-center text-sm">
           <Link to="/register" className="text-accent-text hover:underline">
             {t('portal.loginNew')}
           </Link>

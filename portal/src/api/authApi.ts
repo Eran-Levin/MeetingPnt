@@ -16,6 +16,14 @@ export const authApi = {
       body: { token },
       skipAuth: true,
     }),
+  forgotPassword: (email: string) =>
+    apiFetch<void>('/api/auth/forgot-password', { method: 'POST', body: { email }, skipAuth: true }),
+  resetPassword: (token: string, password: string) =>
+    apiFetch<void>('/api/auth/reset-password', {
+      method: 'POST',
+      body: { token, password },
+      skipAuth: true,
+    }),
   resendVerification: () => apiFetch<void>('/api/auth/verification-email', { method: 'POST' }),
   me: () => apiFetch<{ user: User }>('/api/auth/me'),
 };

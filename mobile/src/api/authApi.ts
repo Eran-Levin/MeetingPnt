@@ -14,5 +14,7 @@ export const authApi = {
     }),
   logout: (refreshToken: string) =>
     apiFetch<void>('/api/auth/logout', { method: 'POST', body: { refreshToken }, skipAuth: true }),
+  forgotPassword: (email: string) =>
+    apiFetch<void>('/api/auth/forgot-password', { method: 'POST', body: { email }, skipAuth: true }),
   me: () => apiFetch<{ user: User }>('/api/auth/me'),
 };
