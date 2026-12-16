@@ -198,6 +198,24 @@ export async function sendVerificationEmail(params: { to: string; verifyUrl: str
   });
 }
 
+/** The link that lets someone who forgot their password choose a new one. */
+export async function sendPasswordResetEmail(params: { to: string; resetUrl: string; locale: Locale }) {
+  const { locale } = params;
+  const html = `
+    <div lang="${locale}" dir="${isRtlLocale(locale) ? 'rtl' : 'ltr'}">
+      <p>${emailText(locale, 'resetIntro')}</p>
+      <p><a href="${escapeHtml(params.resetUrl)}">${emailText(locale, 'resetOpen')}</a></p>
+      <p>${emailText(locale, 'resetExpires')}</p>
+    </div>
+  `;
+  await deliver({
+    to: params.to,
+    subject: emailText(locale, 'resetSubject'),
+    html,
+    devNote: `Reset URL: ${params.resetUrl}`,
+  });
+}
+
 /** The bare address mail goes out from — `RESEND_FROM_EMAIL` may be written `Name <address>`. A
  * calendar invitation has to name it as the organiser, or mail apps treat the invitation as forged. */
 export const senderAddress = env.RESEND_FROM_EMAIL.match(/<([^>]+)>/)?.[1] ?? env.RESEND_FROM_EMAIL;

@@ -163,6 +163,14 @@ ordinary events in the same group, and they *do* take RSVPs.
   The link is a signed token, not a stored one, and uses its own secret so it can't double as a
   sign-in token. Accounts that existed before this were marked confirmed by the migration, and the
   seed marks its own (`example.com` can't receive mail).
+- **A forgotten password is recovered by an emailed link** (MPNT-41). `POST /auth/forgot-password` answers 204 for any address and mails
+  a link only when an account that can sign in exists (not a placeholder); a repeat for one address within a minute is skipped
+  silently, and an IP is cut off after 8 requests in 15 minutes (the one place the answer differs, and it says nothing about any
+  address). The link is a signed token with its own secret, valid an hour, carrying a fingerprint of the current password hash — so
+  it is single-use without stored state. It opens the portal's `/reset-password`; the phone only asks for the link (no in-app reset
+  screen). Resetting deletes every refresh token of that user and, if the email was unconfirmed, counts as confirming it. A failed
+  send is an error (`deliver`), which for an existing account does tell the caller the address is known — accepted over a quiet
+  success. Limits are in memory, like the confirmation email's.
 - **There is no open sign-up.** An account is created from an emailed link (group or tour-company
   invitation) or by "Start leading" on the web, which then has to be confirmed; the server refuses
   anything else, and the phone app has no register link. The phone's old one made accounts that

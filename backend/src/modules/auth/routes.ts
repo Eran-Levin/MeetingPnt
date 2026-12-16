@@ -1,12 +1,13 @@
 import { Router } from 'express';
 import type { Request, Response } from 'express';
-import { loginSchema, registerSchema } from '@meetingpnt/shared';
+import { forgotPasswordSchema, loginSchema, registerSchema, resetPasswordSchema } from '@meetingpnt/shared';
 import { env } from '../../config/env.js';
 import { authenticate } from '../../middleware/authenticate.js';
 import { HttpError } from '../../middleware/errorHandler.js';
 import { validate } from '../../middleware/validate.js';
 import { parseDurationMs } from '../../lib/duration.js';
 import * as authService from './service.js';
+import { requestPasswordReset, resetPassword } from './passwordReset.js';
 import { resendVerificationLink, verifyEmail } from './emailVerification.js';
 
 export const authRouter = Router();
@@ -91,6 +92,25 @@ authRouter.post('/verify-email', async (req, res, next) => {
 authRouter.post('/verification-email', authenticate, async (req, res, next) => {
   try {
     await resendVerificationLink(req.user!.id);
+    res.status(204).send();
+  } catch (err) {
+    next(err);
+  }
+});
+
+// Public, and answers 204 whether or not the address has an account.
+authRouter.post('/forgot-password', validate(forgotPasswordSchema), async (req, res, next) => {
+  try {
+    await requestPasswordReset(req.body.email, req.ip ?? 'unknown');
+    res.status(204).send();
+  } catch (err) {
+    next(err);
+  }
+});
+
+authRouter.post('/reset-password', validate(resetPasswordSchema), async (req, res, next) => {
+  try {
+    await resetPassword(req.body.token, req.body.password);
     res.status(204).send();
   } catch (err) {
     next(err);

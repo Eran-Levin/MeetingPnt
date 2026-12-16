@@ -41,6 +41,15 @@ export const loginSchema = z.object({
   password: z.string().min(1),
 });
 
+export const forgotPasswordSchema = z.object({
+  email: z.string().email(),
+});
+
+export const resetPasswordSchema = z.object({
+  token: z.string().min(1),
+  password: z.string().min(8),
+});
+
 // ---- admin ----
 export const roleElevationSchema = z.object({
   role: z.enum(['admin', 'leader', 'operator', 'user']),

@@ -18,6 +18,8 @@ import { HomeRedirect } from '../pages/HomeRedirect.js';
 import { InvitePage } from '../pages/InvitePage.js';
 import { LoginPage } from '../pages/LoginPage.js';
 import { RegisterPage } from '../pages/RegisterPage.js';
+import { ForgotPasswordPage } from '../pages/ForgotPasswordPage.js';
+import { ResetPasswordPage } from '../pages/ResetPasswordPage.js';
 import { VerifyEmailPage } from '../pages/VerifyEmailPage.js';
 
 const appRoutes: RouteObject[] = [
@@ -27,6 +29,9 @@ const appRoutes: RouteObject[] = [
   // Public: an invitation link is opened by someone who has no account yet.
   { path: '/invite', element: <InvitePage /> },
   // Public: the confirmation link is opened from an email, signed in or not.
+  // Public: forgetting a password happens signed out; the reset link is opened from an email.
+  { path: '/forgot-password', element: <ForgotPasswordPage /> },
+  { path: '/reset-password', element: <ResetPasswordPage /> },
   { path: '/verify-email', element: <VerifyEmailPage /> },
   {
     element: <AuthenticatedLayout />,

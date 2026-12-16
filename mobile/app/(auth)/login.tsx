@@ -61,6 +61,11 @@ export default function LoginScreen() {
         busy={submitting}
         style={styles.submit}
       />
+      <Button
+        label={t('auth.login.forgot')}
+        variant="quiet"
+        onPress={() => router.push('/(auth)/forgot-password')}
+      />
     </AuthLayout>
   );
 }
