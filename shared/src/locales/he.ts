@@ -949,7 +949,7 @@ export const he: Catalog = {
     backToLogin: 'חזרה להתחברות',
     resetTitle: 'בחירת סיסמה חדשה',
     newPassword: 'סיסמה חדשה',
-    confirmPassword: 'הקלידו שוב את הסיסמה',
+    confirmPassword: 'אימות סיסמה',
     mismatch: 'שתי הסיסמאות אינן זהות.',
     save: 'שמירת הסיסמה',
     saving: 'שומרים…',
