@@ -8,6 +8,7 @@ import { activitiesApi } from '../../../../src/api/activitiesApi';
 import { apiErrorMessage, useLocale, useTranslation } from '../../../../src/i18n';
 import { groupsApi } from '../../../../src/api/groupsApi';
 import { invitationsApi } from '../../../../src/api/invitationsApi';
+import { showToast } from '../../../../src/services/toast';
 import { useAuthStore } from '../../../../src/store/authStore';
 import {
   Avatar,
@@ -67,7 +68,8 @@ export default function GroupDetailScreen() {
   }
 
   async function handlePublishSeries(seriesId: string) {
-    await activitiesApi.publishSeries(seriesId);
+    const { invited } = await activitiesApi.publishSeries(seriesId);
+    if (invited > 0) showToast(t('publishToast.invited', { count: invited }));
     queryClient.invalidateQueries({ queryKey: ['groups', groupId, 'activities'] });
   }
 
@@ -197,7 +199,7 @@ export default function GroupDetailScreen() {
           <Row
             key={activity.id}
             title={activity.title}
-            subtitle={formatActivityWhen(activity.startAt, activity.endAt, activity.allDay, locale)}
+            subtitle={formatActivityWhen(activity.startAt, activity.endAt, activity.allDay, locale, activity.effectiveTimeZone)}
             trailing={<Badge status={activity.status} />}
             onPress={() => openActivity(activity.id)}
             last={index === standaloneActivities.length - 1 && seriesGroups.size === 0}
@@ -225,7 +227,7 @@ export default function GroupDetailScreen() {
               {occurrences.map((activity, index) => (
                 <Row
                   key={activity.id}
-                  title={formatActivityWhen(activity.startAt, activity.endAt, activity.allDay, locale)}
+                  title={formatActivityWhen(activity.startAt, activity.endAt, activity.allDay, locale, activity.effectiveTimeZone)}
                   trailing={<Badge status={activity.status} />}
                   onPress={() => openActivity(activity.id)}
                   last={index === occurrences.length - 1}

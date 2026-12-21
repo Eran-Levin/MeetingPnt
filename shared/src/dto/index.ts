@@ -3,6 +3,11 @@ import type {
   addPartyMembersSchema,
   attendanceEntrySchema,
   createActivitySchema,
+  createMultiDayEventSchema,
+  multiDayRsvpSchema,
+  updateMultiDayEventSchema,
+  moveMultiDayEventSchema,
+  copyMultiDayEventSchema,
   createGroupSchema,
   createMeetingPointSchema,
   duplicateGroupSchema,
@@ -23,6 +28,7 @@ import type {
   updateAttendanceSchema,
   updateGroupSchema,
   updateMeetingPointSchema,
+  updateTimeZoneSchema,
 } from '../schemas/index.js';
 import type { User } from '../types/index.js';
 
@@ -38,7 +44,12 @@ export type AddPartyMembersDto = z.infer<typeof addPartyMembersSchema>;
 export type RecurrenceRuleDto = z.infer<typeof recurrenceRuleSchema>;
 export type MeetingPointTemplateDto = z.infer<typeof meetingPointTemplateSchema>;
 export type CreateActivityDto = z.infer<typeof createActivitySchema>;
-export type UpdateActivityDto = z.infer<typeof updateActivitySchema>;
+export type CreateMultiDayEventDto = z.infer<typeof createMultiDayEventSchema>;
+export type MultiDayRsvpDto = z.infer<typeof multiDayRsvpSchema>;
+export type UpdateMultiDayEventDto = z.infer<typeof updateMultiDayEventSchema>;
+export type MoveMultiDayEventDto = z.infer<typeof moveMultiDayEventSchema>;
+export type CopyMultiDayEventDto = z.infer<typeof copyMultiDayEventSchema>;
+export type UpdateActivityDto =z.infer<typeof updateActivitySchema>;
 export type RsvpUpdateDto = z.infer<typeof rsvpUpdateSchema>;
 export type CreateMeetingPointDto = z.infer<typeof createMeetingPointSchema>;
 export type UpdateMeetingPointDto = z.infer<typeof updateMeetingPointSchema>;
@@ -62,3 +73,4 @@ export interface PaginatedResult<T> {
   page: number;
   pageSize: number;
 }
+export type UpdateTimeZoneDto = z.infer<typeof updateTimeZoneSchema>;

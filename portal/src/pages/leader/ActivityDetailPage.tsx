@@ -1,10 +1,9 @@
 import { formatActivityWhen } from '@meetingpnt/shared';
 import { useQuery, useQueryClient } from '@tanstack/react-query';
 import { useState } from 'react';
-import { Link, useParams } from 'react-router-dom';
+import { Link, useNavigate, useParams } from 'react-router-dom';
 import { activitiesApi } from '../../api/activitiesApi.js';
 import { apiErrorMessage, useLocale, useTranslation } from '../../i18n/index.js';
-import { API_BASE_URL } from '../../lib/env.js';
 import { groupsApi } from '../../api/groupsApi.js';
 import { rsvpsApi } from '../../api/rsvpsApi.js';
 import { ActivityEditor } from '../../components/ActivityEditor.js';
@@ -16,10 +15,13 @@ import { Button } from '../../components/ui/Button.js';
 import { Card } from '../../components/ui/Card.js';
 import { PageContainer } from '../../components/ui/PageContainer.js';
 import { Skeleton } from '../../components/ui/Skeleton.js';
+import { useToast } from '../../components/ui/Toast.js';
 import { useAuthStore } from '../../store/authStore.js';
 
 export function ActivityDetailPage() {
   const { t } = useTranslation();
+  const showToast = useToast();
+  const navigate = useNavigate();
   const locale = useLocale();
   const { id } = useParams<{ id: string }>();
   const activityId = id!;
@@ -67,8 +69,36 @@ export function ActivityDetailPage() {
     }
   }
 
-  const handlePublish = () => runLifecycleAction(() => activitiesApi.publish(activityId));
+  const handlePublish = () =>
+    runLifecycleAction(async () => {
+      const { invited } = await activitiesApi.publish(activityId);
+      // Always says something: with nobody to email it still confirms the publish.
+      showToast(
+        invited > 0 ? t('publishToast.invited', { count: invited }) : t('publishToast.published'),
+      );
+    });
   const handleStart = () => runLifecycleAction(() => activitiesApi.start(activityId));
+
+  /** Only before it has run — a running or finished event is a record, and is ended, not deleted. */
+  async function handleDelete(published: boolean, groupId: string) {
+    const confirmed = window.confirm(
+      t(published ? 'activityPage.confirmDeletePublished' : 'activityPage.confirmDeleteDraft'),
+    );
+    if (!confirmed) return;
+    setLifecycleError(null);
+    try {
+      const { invited } = await activitiesApi.remove(activityId);
+      queryClient.invalidateQueries({ queryKey: ['groups'] });
+      queryClient.invalidateQueries({ queryKey: ['activities', 'mine'] });
+      showToast(
+        invited > 0 ? t('publishToast.cancelled', { count: invited }) : t('publishToast.deleted'),
+      );
+      // The page is about an event that no longer exists.
+      navigate(`/groups/${groupId}`, { replace: true });
+    } catch (err) {
+      setLifecycleError(apiErrorMessage(err, t('common.somethingWentWrong')));
+    }
+  }
 
   async function handleEnd() {
     const confirmed = window.confirm(t('activityPage.confirmEnd'));
@@ -122,7 +152,7 @@ export function ActivityDetailPage() {
         <div className="min-w-0">
           <h1 className="text-2xl font-semibold text-ink">{activity.title}</h1>
           <div className="mt-2 flex flex-wrap items-center gap-2 text-sm text-ink-secondary">
-            <span>{formatActivityWhen(activity.startAt, activity.endAt, activity.allDay, locale)}</span>
+            <span>{formatActivityWhen(activity.startAt, activity.endAt, activity.allDay, locale, activity.effectiveTimeZone)}</span>
             <span>&middot;</span>
             <span>{t(`newActivity.${activity.transportMode}`)}</span>
             <Badge status={activity.status} />
@@ -156,6 +186,15 @@ export function ActivityDetailPage() {
                 {t('calendar.endActivity')}
               </Button>
             )}
+            {(activity.status === 'draft' || activity.status === 'published') && (
+              <Button
+                variant="danger"
+                size="sm"
+                onClick={() => handleDelete(activity.status === 'published', activity.groupId)}
+              >
+                {t('activityPage.delete')}
+              </Button>
+            )}
           </div>
         )}
       </div>
@@ -177,15 +216,7 @@ export function ActivityDetailPage() {
         </Card>
       )}
 
-      <div className="mt-4 flex flex-wrap items-baseline justify-between gap-3">
-        <p className="max-w-2xl text-sm text-ink">{activity.description}</p>
-        <a
-          href={`${API_BASE_URL}/api/activities/${activity.id}/ics`}
-          className="text-sm text-accent-text hover:underline"
-        >
-          {t('activityPage.download')}
-        </a>
-      </div>
+      <p className="mt-4 max-w-2xl text-sm text-ink">{activity.description}</p>
 
       {/* The route is the thing being built here, so it leads and takes the wider column; walking
           it and the roll call happen on the leader's phone. Replies sit alongside rather than
@@ -200,6 +231,7 @@ export function ActivityDetailPage() {
             activityId={activityId}
             currentMeetingPointId={activity.currentMeetingPointId}
             singleLocation={activity.singleLocation}
+            timeZone={activity.effectiveTimeZone}
           />
         )}
 

@@ -8,8 +8,8 @@ import { Card } from '../../components/ui/Card.js';
 import { PageContainer } from '../../components/ui/PageContainer.js';
 import { useTranslation } from '../../i18n/index.js';
 
-const ROLES: Role[] = ['user', 'leader', 'admin'];
-const ROLE_ORDER: Record<Role, number> = { admin: 0, leader: 1, user: 2 };
+const ROLES: Role[] = ['user', 'leader', 'operator', 'admin'];
+const ROLE_ORDER: Record<Role, number> = { admin: 0, operator: 1, leader: 2, user: 3 };
 
 type SortColumn = 'name' | 'email' | 'role';
 type SortDirection = 'asc' | 'desc';

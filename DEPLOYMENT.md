@@ -19,7 +19,7 @@ the addresses.
 | 2 | Check it before merging: `npm run typecheck` (and `npm run typecheck -w mobile` + `npx expo export --platform android` if `mobile/` changed). Run `npm run build:shared` first if `shared/` changed |
 | 3 | Merge the branch into **`staging`**. Render redeploys the staging API (~5 min) and Cloudflare builds the staging portal |
 | 4 | **Test on staging.** `npm run wake` first (free servers sleep). Portal: the Cloudflare preview of `staging`. Phone: `cd mobile && npx eas-cli@latest update --channel staging --message "<what>"`, then reopen the app twice. Use fake data |
-| 5 | Works → merge to **`master`**; the server and portal deploy on their own (~5 min). Phone-app changes then go out with `npm run update:mobile` (from `master`, production channel) |
+| 5 | Works → merge to **`master`**; the server and portal deploy on their own (~5 min). Phone-app changes then go out with `npm run update:mobile` (from `master`; it publishes to the `preview` channel — the installed app that talks to production) |
 | 6 | Broken → fix on the branch and merge to `staging` again. Production never saw it |
 
 **Database changes:** each environment has its own database, so a migration is applied to staging
@@ -191,6 +191,17 @@ governs the thing. It previously held a LAN address that had long since gone sta
 | 2 | Wait for the automatic redeploy | — |
 | 3 | Verify the affected behaviour | Claude |
 
+## Turn on event reminders
+
+| # | Action | Who |
+|---|---|---|
+| 1 | Render → production API → Environment: `EVENT_REMINDERS=on`. Leave it unset on staging except while testing: that database started with production's push tokens | Me |
+| 2 | Boot log says `[reminders] on` | Me |
+| 3 | The server is woken hourly by `.github/workflows/wake-for-reminders.yml` (GitHub Actions, at :55, free for a public repo). It starts running once merged to `master`; check Actions → "Wake API for reminders" shows hourly runs. GitHub turns scheduled workflows off after 60 days without repository activity — re-enable it there if it stops. This is the one exception to "nothing is pinged on a schedule": about 16 minutes awake per call, so up to ~200 of the shared 750 hours a month. Never more often than hourly | Claude |
+
+With an hourly wake, the evening reminder goes between 19:00 and 20:00, and the two-hour one between
+two hours and one hour before. It is a stopgap for the free tier; a server that stays awake makes the wake unnecessary.
+
 ## Env var change — Cloudflare (`VITE_*`)
 
 | # | Action | Who |
@@ -248,7 +259,7 @@ redirects and the app still shows the landing page itself at `/`.
 | API | `api.meetingpnt.com` (Render) | `meetingpnt-api-staging.onrender.com` (Render) |
 | Database | Neon `main` branch | Neon `staging` branch — starts as a copy of production, then diverges |
 | Photos | Backblaze B2 bucket | the same bucket, or a second one |
-| Phone app | EAS channel `production` | EAS channel `staging` (build profile `staging`) |
+| Phone app | EAS channel `preview` (build profile `preview` — named for the kind of build, but it talks to the production API). The `production` profile and channel in `eas.json` are for a store build and are not in use | EAS channel `staging` (build profile `staging`) |
 
 Day to day: push to `staging` (a Cloudflare build setting a variable does not rebuild — push, or retry
 the build), test from any machine, merge to `master` when it's good. Every
@@ -262,7 +273,7 @@ Figures are from each provider's pricing page as of October 2026. Check before r
 
 | Service | Limit | What it means here |
 |---|---|---|
-| Render | **750 instance hours a month, shared by every free service.** Spins down after 15 idle minutes; waking takes up to a minute. | One service kept awake 24/7 uses ~720 hours, leaving none for staging — and when the pool runs out Render suspends **all** free services, production included, until the 1st. So nothing is pinged on a schedule. Run `npm run wake` before a test session instead. |
+| Render | **750 instance hours a month, shared by every free service.** Spins down after 15 idle minutes; waking takes up to a minute. | One service kept awake 24/7 uses ~720 hours, leaving none for staging — and when the pool runs out Render suspends **all** free services, production included, until the 1st. So nothing is pinged on a schedule — except the hourly wake for event reminders. Run `npm run wake` before a test session instead. |
 | Neon | 10 branches, 100 compute-hours per project a month, 0.5 GB storage per project (branches share it). Compute sleeps after 5 idle minutes. | Plenty for one staging branch. |
 | Backblaze B2 | First 10 GB free; Backblaze says no card is needed to sign up. | Photos. |
 | EAS Update | 1,000 monthly active users free. | JS fixes reach phones without a build. |

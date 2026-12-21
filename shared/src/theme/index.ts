@@ -87,7 +87,11 @@ export const STATUS_TONE: Record<string, Tone> = {
   // roles
   admin: 'info',
   leader: 'accent',
+  operator: 'info',
   user: 'neutral',
+  // tour company lists
+  invited: 'warning',
+  active: 'success',
 };
 
 export function toneFor(status: string): Tone {

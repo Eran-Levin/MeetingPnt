@@ -23,6 +23,10 @@ export function HomeRedirect() {
     return <Navigate to="/admin/users" replace />;
   }
 
+  if (user.role === 'operator') {
+    return <Navigate to="/operator/leaders" replace />;
+  }
+
   if (user.role === 'leader') {
     return <Navigate to="/groups" replace />;
   }

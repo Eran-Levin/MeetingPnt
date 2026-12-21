@@ -1,10 +1,11 @@
 import type { ActivityWithGroup } from '@meetingpnt/shared';
-import { formatActivityWhen, formatWeekdayShort, isolate, joinDot } from '@meetingpnt/shared';
+import { canLead, formatActivityWhen, formatWeekdayShort, isolate, joinDot } from '@meetingpnt/shared';
 import { useQuery, useQueryClient } from '@tanstack/react-query';
 import { useFocusEffect, useRouter } from 'expo-router';
 import { useCallback, useState } from 'react';
-import { Pressable, StyleSheet, Text, View } from 'react-native';
+import { Alert, Pressable, StyleSheet, Text, View } from 'react-native';
 import { activitiesApi } from '../../../src/api/activitiesApi';
+import { rsvpsApi } from '../../../src/api/rsvpsApi';
 import { useLocale, useTranslation } from '../../../src/i18n';
 import { useAuthStore } from '../../../src/store/authStore';
 import {
@@ -71,7 +72,9 @@ export default function CalendarScreen() {
   const [endingId, setEndingId] = useState<string | null>(null);
   const [dismissedOverdueId, setDismissedOverdueId] = useState<string | null>(null);
   const [showPast, setShowPast] = useState(false);
-  const leads = user?.role === 'leader' || user?.role === 'admin';
+  const [expandedEvents, setExpandedEvents] = useState<Set<string>>(new Set());
+  const [replyingId, setReplyingId] = useState<string | null>(null);
+  const leads = canLead(user?.role);
 
   const { data, isFetching } = useQuery({
     queryKey: ['activities', 'mine'],
@@ -109,9 +112,31 @@ export default function CalendarScreen() {
   );
   const askToClose = overdueLive && overdueLive.id !== dismissedOverdueId ? overdueLive : null;
 
+  /**
+   * A multi-day event is one card, led by its next day — today's, while the trip is on. The rest
+   * of its days are one tap away under the card rather than a card each: a week-long trek was
+   * seven rows standing in for a single thing.
+   */
+  const upcomingDays = new Map<string, ActivityWithGroup[]>();
+  for (const activity of upcoming) {
+    if (!activity.multiDay) continue;
+    upcomingDays.set(activity.multiDay.id, [...(upcomingDays.get(activity.multiDay.id) ?? []), activity]);
+  }
+  const cards = upcoming.filter(
+    (activity) => !activity.multiDay || upcomingDays.get(activity.multiDay.id)![0] === activity,
+  );
+
+  /** Finished multi-day events collapse the same way: one row, opening the last day. */
+  const pastRows: { key: string; lead: ActivityWithGroup; days: number }[] = [];
+  for (const activity of past) {
+    const existing = activity.multiDay && pastRows.find((r) => r.key === activity.multiDay!.id);
+    if (existing) existing.days += 1;
+    else pastRows.push({ key: activity.multiDay?.id ?? activity.id, lead: activity, days: 1 });
+  }
+
   const nearTermCutoff = now + NEAR_TERM_DAYS * 24 * 60 * 60 * 1000;
   const buckets: { label: string; items: ActivityWithGroup[] }[] = [];
-  for (const activity of upcoming) {
+  for (const activity of cards) {
     const label = bucketFor(activity, nearTermCutoff, t('calendar.thisWeek'), locale);
     const bucket = buckets.find((b) => b.label === label);
     if (bucket) bucket.items.push(activity);
@@ -147,13 +172,23 @@ export default function CalendarScreen() {
 
   function EventRow({ activity, last }: { activity: ActivityWithGroup; last: boolean }) {
     const start = new Date(activity.startAt);
+    const multiDay = activity.multiDay;
+    const days = multiDay ? (upcomingDays.get(multiDay.id) ?? []) : [];
+    const expanded = multiDay ? expandedEvents.has(multiDay.id) : false;
+    // One reply for the whole trip, offered while any of its coming days is still unanswered —
+    // otherwise a member would open and answer five days one by one.
+    // A day that has started is locked (the server skips it), so it can't keep the buttons up.
+    const owesReply =
+      multiDay !== null &&
+      days.some((day) => needsReply(day) && new Date(day.startAt).getTime() >= now);
     return (
       <View>
         <Row
-          title={activity.title}
+          title={multiDay ? multiDay.title : activity.title}
           subtitle={joinDot([
             activity.group.name,
-            formatActivityWhen(activity.startAt, activity.endAt, activity.allDay, locale),
+            multiDay && t('calendar.dayOfCount', { n: multiDay.dayNumber, count: multiDay.dayCount }),
+            formatActivityWhen(activity.startAt, activity.endAt, activity.allDay, locale, activity.effectiveTimeZone),
           ])}
           leading={
             <DateBlock weekday={formatWeekdayShort(start, locale)} day={String(start.getDate())} />
@@ -163,7 +198,9 @@ export default function CalendarScreen() {
         />
         <View style={styles.rowExtras}>
           {activity.status === 'draft' && <Badge status="draft" />}
-          {needsReply(activity) && <Pill tone="warning" label={t('calendar.replyNeeded')} />}
+          {needsReply(activity) && !(multiDay && owesReply) && (
+            <Pill tone="warning" label={t('calendar.replyNeeded')} />
+          )}
           {startableToday(activity) && (
             <Button
               label={
@@ -175,8 +212,68 @@ export default function CalendarScreen() {
             />
           )}
         </View>
+        {multiDay && owesReply && (
+          <View style={styles.rowExtras}>
+            <ButtonRow>
+              <Button
+                label={t('calendar.comingAllDays')}
+                onPress={() => handleReplyAll(multiDay.id, 'approved')}
+                busy={replyingId === multiDay.id}
+                grow
+              />
+              <Button
+                label={t('calendar.cantMakeIt')}
+                variant="secondary"
+                onPress={() => handleReplyAll(multiDay.id, 'declined')}
+                busy={replyingId === multiDay.id}
+                grow
+              />
+            </ButtonRow>
+          </View>
+        )}
+        {multiDay && days.length > 1 && (
+          <Pressable onPress={() => toggleExpanded(multiDay.id)} style={styles.toggle}>
+            <Text style={[text.secondary, { color: color.accentText }]}>
+              {expanded ? t('calendar.hideDays') : t('calendar.showDays')}
+            </Text>
+          </Pressable>
+        )}
+        {expanded &&
+          days.map((day, index) => (
+            <Row
+              key={day.id}
+              title={day.title}
+              subtitle={joinDot([
+                t('calendar.dayOfCount', { n: day.multiDay!.dayNumber, count: day.multiDay!.dayCount }),
+                formatActivityWhen(day.startAt, day.endAt, day.allDay, locale, day.effectiveTimeZone),
+              ])}
+              onPress={() => open(day)}
+              last={index === days.length - 1}
+            />
+          ))}
       </View>
     );
+  }
+
+  /** Answers every day of the trip that hasn't started, then refreshes the timeline. */
+  async function handleReplyAll(multiDayId: string, status: 'approved' | 'declined') {
+    setReplyingId(multiDayId);
+    try {
+      await rsvpsApi.replyToMultiDay(multiDayId, status);
+      queryClient.invalidateQueries({ queryKey: ['activities', 'mine'] });
+    } catch {
+      Alert.alert(t('calendar.replyAllFailed'));
+    } finally {
+      setReplyingId(null);
+    }
+  }
+
+  function toggleExpanded(multiDayId: string) {
+    setExpandedEvents((prev) => {
+      const next = new Set(prev);
+      if (!next.delete(multiDayId)) next.add(multiDayId);
+      return next;
+    });
   }
 
   return (
@@ -194,7 +291,7 @@ export default function CalendarScreen() {
           </Text>
           <Text style={[text.secondary, styles.askToCloseBody]}>
             {t('calendar.overdueBody', {
-              when: formatActivityWhen(askToClose.startAt, askToClose.endAt, askToClose.allDay, locale),
+              when: formatActivityWhen(askToClose.startAt, askToClose.endAt, askToClose.allDay, locale, askToClose.effectiveTimeZone),
             })}
           </Text>
           <ButtonRow>
@@ -233,25 +330,27 @@ export default function CalendarScreen() {
         />
       )}
 
-      {past.length > 0 && (
-        <Section label={t('calendar.earlier', { count: past.length })}>
+      {pastRows.length > 0 && (
+        <Section label={t('calendar.earlier', { count: pastRows.length })}>
           <Pressable onPress={() => setShowPast((v) => !v)} style={styles.toggle}>
             <Text style={[text.secondary, { color: color.accentText }]}>
               {showPast ? t('calendar.hidePast') : t('calendar.showPast')}
             </Text>
           </Pressable>
           {showPast &&
-            past.map((activity, index) => (
+            pastRows.map(({ key, lead, days }, index) => (
               <Row
-                key={activity.id}
-                title={activity.title}
+                key={key}
+                title={lead.multiDay ? lead.multiDay.title : lead.title}
                 subtitle={joinDot([
-                  activity.group.name,
-                  formatActivityWhen(activity.startAt, activity.endAt, activity.allDay, locale),
+                  lead.group.name,
+                  lead.multiDay
+                    ? t('calendar.pastDays', { count: days })
+                    : formatActivityWhen(lead.startAt, lead.endAt, lead.allDay, locale, lead.effectiveTimeZone),
                 ])}
-                onPress={() => open(activity)}
+                onPress={() => open(lead)}
                 done
-                last={index === past.length - 1}
+                last={index === pastRows.length - 1}
               />
             ))}
         </Section>

@@ -1,10 +1,11 @@
 import { Link, useLocation } from 'react-router-dom';
 import { authApi } from '../api/authApi.js';
-import { LOCALES, type Locale } from '@meetingpnt/shared';
+import { canLead, LOCALES, type Locale } from '@meetingpnt/shared';
 import { usersApi } from '../api/usersApi.js';
 import { useTranslation } from '../i18n/index.js';
 import { useAuthStore } from '../store/authStore.js';
 import { AppLogo } from './AppLogo.js';
+import { TimeZoneField } from './TimeZoneField.js';
 
 /** Each language is named in itself — someone who can't read the current UI language can still find theirs. */
 const LANGUAGE_NAMES: Record<Locale, string> = { en: 'English', he: 'עברית' };
@@ -18,6 +19,11 @@ export function AppHeader() {
 
   async function handleLocale(locale: Locale) {
     const { user: updated } = await usersApi.setLocale(locale);
+    setUser(updated);
+  }
+
+  async function handleTimeZone(timeZone: string) {
+    const { user: updated } = await usersApi.setTimeZone(timeZone);
     setUser(updated);
   }
 
@@ -35,7 +41,7 @@ export function AppHeader() {
         </Link>
 
         <nav className="flex items-center gap-1">
-          {(user?.role === 'leader' || user?.role === 'admin') && (
+          {canLead(user?.role) && (
             <>
               <NavLink to="/groups" active={pathname.startsWith('/groups')}>
                 {t('tabs.groups')}
@@ -50,10 +56,20 @@ export function AppHeader() {
               </NavLink>
             </>
           )}
-          {user?.role === 'admin' && (
-            <NavLink to="/admin/users" active={pathname.startsWith('/admin')}>
-              {t('portal.nav.users')}
+          {user?.role === 'operator' && (
+            <NavLink to="/operator/leaders" active={pathname.startsWith('/operator')}>
+              {t('leaderList.nav')}
             </NavLink>
+          )}
+          {user?.role === 'admin' && (
+            <>
+              <NavLink to="/admin/users" active={pathname.startsWith('/admin/users')}>
+                {t('portal.nav.users')}
+              </NavLink>
+              <NavLink to="/admin/companies" active={pathname.startsWith('/admin/companies')}>
+                {t('companies.nav')}
+              </NavLink>
+            </>
           )}
         </nav>
 
@@ -71,6 +87,16 @@ export function AppHeader() {
                 </option>
               ))}
             </select>
+          )}
+          {/* The leader's default zone: groups and events inherit it unless they set their own. */}
+          {(user?.role === 'leader' || user?.role === 'operator') && (
+            <TimeZoneField
+              ariaLabel={t('timeZone.label')}
+              value={user.timeZone}
+              inherits={false}
+              onChange={(zone) => zone && handleTimeZone(zone)}
+              className="max-w-52 border-line bg-surface px-2 py-1 text-ink-secondary"
+            />
           )}
           <span className="text-sm text-ink-secondary">{user?.name}</span>
           <button

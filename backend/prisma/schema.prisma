@@ -12,6 +12,7 @@ datasource db {
 enum UserRole {
   admin
   leader
+  operator
   user
 }
 
@@ -85,9 +86,15 @@ model User {
   locale       String   @default("en")
   // Which app "Directions" opens (google_maps | waze). Plain text, validated against shared NavApp.
   navApp       String   @default("google_maps") @map("nav_app")
+  // The leader's default time zone (IANA name). Groups and events inherit it unless they set their
+  // own. Null until set; the portal fills it from the browser.
+  timeZone     String?  @map("time_zone")
   // The secret in their calendar subscription link — a calendar app can't log in, so the link is
   // the credential. Null until first asked for; replaced on reset, which kills the old link.
   calendarToken String? @unique @map("calendar_token")
+  // When they proved the address is theirs by opening a link sent to it. Null blocks a
+  // self-registered leader from creating groups; nobody else is ever asked (see auth service).
+  emailVerifiedAt DateTime? @map("email_verified_at")
   // A roster slot for someone with no account of their own (e.g. a child in a party) — a real
   // User row so Rsvp/Attendance/GroupMember work unchanged, but passwordHash is unusable and
   // login can never succeed. Flipped false in place when the person later claims it via their
@@ -115,6 +122,7 @@ model User {
   messages              Message[]
   directMessagesSent    DirectMessage[]    @relation("DirectMessageSender")
   directMessagesGot     DirectMessage[]    @relation("DirectMessageRecipient")
+  companyEntries        CompanyPerson[]
 
   @@map("users")
 }
@@ -167,6 +175,8 @@ model Group {
   description String?
   status      GroupStatus   @default(planned)
   chatMode    GroupChatMode @default(two_way) @map("chat_mode")
+  // Overrides the leader's zone for this group's events — a tour guide sets it once for the trip.
+  timeZone    String?       @map("time_zone")
   leaderId    String        @map("leader_id")
   createdAt   DateTime      @default(now()) @map("created_at")
   updatedAt   DateTime      @updatedAt @map("updated_at")
@@ -176,6 +186,7 @@ model Group {
   parties       Party[]
   invitations   Invitation[]
   activities    Activity[]
+  multiDayEvents MultiDayEvent[]
   meetingPoints MeetingPoint[]
   messages      Message[]
 
@@ -262,19 +273,36 @@ model Activity {
   id            String         @id @default(uuid())
   groupId       String         @map("group_id")
   seriesId      String?        @map("series_id")
+  // The multi-day event this is one day of. The day stays a real event (its own roll call, stops
+  // and timeline card); the parent only groups days for planning and the calendar.
+  multiDayEventId String?      @map("multi_day_event_id")
   title         String
   description   String?
   startAt       DateTime       @map("start_at")
   endAt         DateTime       @map("end_at")
   // Multi-day/date-only activity: clock times aren't meaningful and are hidden in the UI.
   allDay        Boolean        @default(false) @map("all_day")
+  // Overrides the group's (and so the leader's) zone for this event alone — one day of a trip that
+  // crosses zones. Null inherits.
+  timeZone      String?        @map("time_zone")
   transportMode TransportMode  @default(driving) @map("transport_mode")
   requiresRsvp  Boolean        @default(true) @map("requires_rsvp")
   // One place, no route: a yoga class in the same room every week. The clients show a single
   // meeting point and no way to add a second. Stored rather than inferred from having one stop,
   // since a walk mid-planning also has one and must keep its "add stop" button.
   singleLocation Boolean       @default(false) @map("single_location")
+  // Only draft, published and cancelled are ever stored. "In progress" and "completed" follow the
+  // clock (see effectiveStatus in shared) — these two are the leader's overrides of it, and the
+  // actual times for a review afterwards.
   status        ActivityStatus @default(draft)
+  startedAt     DateTime?      @map("started_at")
+  endedAt       DateTime?      @map("ended_at")
+  // Null for events published before this was recorded.
+  publishedAt   DateTime?      @map("published_at")
+  // The start each reminder was last sent for. Differs from the current start = not sent yet, so a
+  // moved event is reminded about again (see modules/reminders).
+  tomorrowReminderFor DateTime? @map("tomorrow_reminder_for")
+  todayReminderFor    DateTime? @map("today_reminder_for")
   // Where the group is right now — the stop the apps show and the ETA is measured to. Deliberately
   // a stored pointer rather than "the newest meeting point": once the leader plans the whole
   // itinerary up front, the newest point is the *last* stop, not the current one. Left as a plain
@@ -285,11 +313,17 @@ model Activity {
   // a force-quit app or a dead battery can't leave the channel open indefinitely; null means not
   // broadcasting, and a time in the past means the lease lapsed. Capped at the activity's end.
   leaderBroadcastUntil  DateTime? @map("leader_broadcast_until")
+  // Set when a series is published: the whole series goes to calendars as ONE repeating entry, and
+  // this is the start this occurrence had in it. A later change or removal of just this date has
+  // to name it by that original start, however often it has moved since. Null = invited on its
+  // own, under its own id.
+  invitedInstanceStart  DateTime? @map("invited_instance_start")
   createdBy     String         @map("created_by")
   createdAt     DateTime       @default(now()) @map("created_at")
   updatedAt     DateTime       @updatedAt @map("updated_at")
 
   group             Group              @relation(fields: [groupId], references: [id], onDelete: Cascade)
+  multiDayEvent     MultiDayEvent?     @relation(fields: [multiDayEventId], references: [id], onDelete: SetNull)
   creator           User               @relation(fields: [createdBy], references: [id])
   rsvps             Rsvp[]
   meetingPoints     MeetingPoint[]
@@ -298,8 +332,29 @@ model Activity {
   guests            ActivityGuest[]
 
   @@index([groupId, startAt])
+  @@index([status, startAt])
   @@index([seriesId])
+  @@index([multiDayEventId])
   @@map("activities")
+}
+
+// A trip, a workshop weekend: one thing the leader plans and members see as one, made of day
+// events. Holds only what is shared across the days — the dates are derived from the days, never
+// stored, so they can't drift when one day moves.
+model MultiDayEvent {
+  id          String   @id @default(uuid())
+  groupId     String   @map("group_id")
+  title       String
+  description String?
+  createdBy   String   @map("created_by")
+  createdAt   DateTime @default(now()) @map("created_at")
+  updatedAt   DateTime @updatedAt @map("updated_at")
+
+  group Group      @relation(fields: [groupId], references: [id], onDelete: Cascade)
+  days  Activity[]
+
+  @@index([groupId])
+  @@map("multi_day_events")
 }
 
 // Scoped to a meeting point rather than an activity: a group that moves between sites needs
@@ -434,4 +489,45 @@ model LocationSnapshot {
 
   @@index([activityId, userId, createdAt(sort: Desc)])
   @@map("location_snapshots")
+}
+
+// A tour operator: markets and registers trips elsewhere, and assigns a leader to each.
+model Company {
+  id        String   @id @default(uuid())
+  name      String
+  createdAt DateTime @default(now()) @map("created_at")
+
+  people CompanyPerson[]
+
+  @@map("companies")
+}
+
+enum CompanyPersonKind {
+  staff
+  leader
+}
+
+// One entry on a company's office staff or on its list of leaders. userId is null while the person
+// has no account: the entry is then the invitation itself, and tokenHash is its link.
+model CompanyPerson {
+  id        String            @id @default(uuid())
+  companyId String            @map("company_id")
+  kind      CompanyPersonKind
+  userId    String?           @map("user_id")
+  email     String            @db.Citext
+  firstName String            @map("first_name")
+  lastName  String            @map("last_name")
+  tokenHash String?           @unique @map("token_hash")
+  expiresAt DateTime?         @map("expires_at")
+  // Staff only: the role they had before becoming an operator, given back on removal.
+  previousRole UserRole?      @map("previous_role")
+  createdAt DateTime          @default(now()) @map("created_at")
+
+  company Company @relation(fields: [companyId], references: [id], onDelete: Cascade)
+  user    User?   @relation(fields: [userId], references: [id], onDelete: Cascade)
+
+  @@unique([companyId, kind, email])
+  @@index([userId])
+  @@index([email])
+  @@map("company_people")
 }

@@ -29,10 +29,15 @@ export interface User {
   /** Absolute URL of the photo they took of themselves, or null. Everywhere a person is listed
    * shows a face when there is one and their initials when there isn't. */
   avatarUrl: string | null;
+  /** Whether they have opened the link sent to their address. Only a leader who signed up on their
+   * own is held back by this — until then they can sign in but not create a group. */
+  emailVerified: boolean;
   /** UI language — see `Locale`. */
   locale: Locale;
   /** Which app "Directions" opens for this person — see `NavApp`. */
   navApp: NavApp;
+  /** The leader's default time zone (IANA name); groups and events inherit it. Null until set. */
+  timeZone: string | null;
   role: Role;
   createdAt: string;
   updatedAt: string;
@@ -44,6 +49,8 @@ export interface Group {
   description: string | null;
   status: GroupStatus;
   chatMode: GroupChatMode;
+  /** The group's own zone, or null to inherit the leader's. Only the leader edits it. */
+  timeZone: string | null;
   leaderId: string;
   createdAt: string;
   updatedAt: string;
@@ -112,6 +119,18 @@ export interface ActivityGuestWithUser extends ActivityGuest {
   user: Pick<User, 'id' | 'name' | 'email'>;
 }
 
+/** Someone the leader already knows, offered when adding a member or a visitor so their details
+ * are picked rather than retyped. */
+export interface InviteCandidate {
+  userId: string;
+  firstName: string;
+  lastName: string;
+  email: string;
+  phone: string | null;
+  /** Taken off this group's roster before — adding them brings them back. */
+  removedFromGroup: boolean;
+}
+
 export interface InvitationPreview {
   email: string;
   /** What the leader entered when inviting — the sign-up form starts from these. */
@@ -126,16 +145,33 @@ export interface InvitationPreview {
   party: { id: string; name: string | null; size: number } | null;
 }
 
+/** A trip or workshop weekend made of day events. Its dates are those of its days. */
+export interface MultiDayEvent {
+  id: string;
+  groupId: string;
+  title: string;
+  description: string | null;
+}
+
 export interface Activity {
   id: string;
   groupId: string;
   seriesId: string | null;
+  /** The multi-day event this is one day of, if any. */
+  multiDayEventId: string | null;
   title: string;
   description: string | null;
   startAt: string;
   endAt: string;
   /** Multi-day/date-only activity: clock times are not meaningful and are hidden in the UI. */
   allDay: boolean;
+  /** This event's own zone, or null to inherit its group's. Edited on the event. */
+  timeZone: string | null;
+  /**
+   * The zone it actually runs in: its own, else the group's, else the leader's. Render with this.
+   * Null when none is set anywhere yet — render in the viewer's own zone then.
+   */
+  effectiveTimeZone: string | null;
   transportMode: TransportMode;
   requiresRsvp: boolean;
   /**
@@ -145,7 +181,12 @@ export interface Activity {
    * must keep its "add stop" button.
    */
   singleLocation: boolean;
+  /** Worked out from the clock (and the two overrides below), never as it is stored. */
   status: ActivityStatus;
+  /** When the leader pressed "Start now", if they did. */
+  startedAt: string | null;
+  /** When the leader pressed "End activity", if they did. */
+  endedAt: string | null;
   /**
    * Where the group is right now. Null before the event starts, and while it runs it lags the
    * end of the itinerary — the leader may have planned five stops but only walked to two.
@@ -168,6 +209,11 @@ export interface Activity {
 /** An activity carrying enough group context to render in a cross-group timeline. */
 export interface ActivityWithGroup extends Activity {
   group: Pick<Group, 'id' | 'name'>;
+  /**
+   * Set when this is a day of a multi-day event: its title, and which day this is among the days
+   * the caller can see (drafts count only for the leader). The timeline folds the days into one card.
+   */
+  multiDay: { id: string; title: string; dayNumber: number; dayCount: number } | null;
   isLeader: boolean;
   /** The caller's own RSVP, so the timeline can flag events still awaiting a reply. Null for a
    * leader, who doesn't RSVP to their own event. */
@@ -302,4 +348,29 @@ export interface LeaderLocationRequestResult {
   /** False when nobody was disturbed: the position was already fresh, or another member had
    * just asked and the leader has been notified once for all of them. */
   notified: boolean;
+}
+
+/** Someone on a tour company's staff or on its list of leaders. */
+export interface CompanyPerson {
+  id: string;
+  email: string;
+  firstName: string;
+  lastName: string;
+  avatarUrl: string | null;
+  /** `invited` until they have an account — they were emailed a link to create one. */
+  status: 'invited' | 'active';
+}
+
+export interface Company {
+  id: string;
+  name: string;
+  staff: CompanyPerson[];
+}
+
+export interface CompanyInvitePreview {
+  companyName: string;
+  kind: 'staff' | 'leader';
+  email: string;
+  firstName: string;
+  lastName: string;
 }

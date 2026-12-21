@@ -1,5 +1,9 @@
 import type { LocationSnapshotWithUser, MeetingPoint, RsvpStatus } from '@meetingpnt/shared';
-import { formatActivityWhen, isLeaderBroadcasting, isolate } from '@meetingpnt/shared';
+import {
+  formatActivityWhen,
+  isLeaderBroadcasting,
+  isolate,
+} from '@meetingpnt/shared';
 import { useQuery, useQueryClient } from '@tanstack/react-query';
 import type { TFunction } from 'i18next';
 import * as Clipboard from 'expo-clipboard';
@@ -444,7 +448,7 @@ export default function ActivityDetailScreen() {
   return (
     <Screen
       title={activity.title}
-      subtitle={formatActivityWhen(activity.startAt, activity.endAt, activity.allDay, locale)}
+      subtitle={formatActivityWhen(activity.startAt, activity.endAt, activity.allDay, locale, activity.effectiveTimeZone)}
       bottomInset={80}
     >
       <View style={styles.status}>
@@ -542,6 +546,7 @@ export default function ActivityDetailScreen() {
           onOnMyWay={myStatus === 'approved' && !haveILeftQuery.data?.left ? handleOnMyWay : undefined}
           omwBusy={omwSubmitting}
           message={omwMessage}
+          timeZone={activity.effectiveTimeZone}
         />
       </Section>
 
@@ -649,7 +654,11 @@ export default function ActivityDetailScreen() {
         />
       )}
 
-      <RouteList points={meetingPoints} currentPointId={activity.currentMeetingPointId} />
+      <RouteList
+        points={meetingPoints}
+        currentPointId={activity.currentMeetingPointId}
+        timeZone={activity.effectiveTimeZone}
+      />
     </Screen>
   );
 }

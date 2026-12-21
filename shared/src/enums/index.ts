@@ -1,9 +1,15 @@
 export const Role = {
   Admin: 'admin',
   Leader: 'leader',
+  /** Office staff of a tour company. Does everything a leader does, plus their company's screens. */
+  Operator: 'operator',
   User: 'user',
 } as const;
 export type Role = (typeof Role)[keyof typeof Role];
+
+/** Whether this account gets the leader's side of the apps: groups, planning, running events. */
+export const canLead = (role: Role | undefined) =>
+  role === 'leader' || role === 'operator' || role === 'admin';
 
 export const GroupStatus = {
   Planned: 'planned',

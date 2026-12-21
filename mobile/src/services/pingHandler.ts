@@ -1,5 +1,7 @@
+import { router } from 'expo-router';
 import * as Notifications from 'expo-notifications';
 import * as TaskManager from 'expo-task-manager';
+import { Linking } from 'react-native';
 import { locationsApi } from '../api/locationsApi';
 import { i18n } from '../i18n';
 import { getCurrentLocationSnapshot } from './location';
@@ -8,6 +10,12 @@ const LOCATION_PING_CATEGORY = 'location_ping';
 /** The mirror of the above: a member asking the leader. Same action, same response — the only
  * difference is who is being asked, so both categories share one handler. */
 const LEADER_LOCATION_REQUEST_CATEGORY = 'leader_location_request';
+/** A newly published event: tapping the notification opens it. */
+const ACTIVITY_PUBLISHED = 'activity_published';
+/** An event coming up: tapping opens it, its button goes straight to directions. */
+const ACTIVITY_REMINDER = 'activity_reminder';
+const EVENT_REMINDER_CATEGORY = 'event_reminder';
+const DIRECTIONS_ACTION = 'directions';
 const BACKGROUND_NOTIFICATION_TASK = 'background-notification-task';
 
 /** Built per call: the button's label is in the reader's language, which can change. */
@@ -28,11 +36,20 @@ export async function setupNotificationCategories() {
     LEADER_LOCATION_REQUEST_CATEGORY,
     shareLocationAction(),
   );
+  await Notifications.setNotificationCategoryAsync(EVENT_REMINDER_CATEGORY, [
+    {
+      identifier: DIRECTIONS_ACTION,
+      buttonTitle: i18n.t('common.directions'),
+      options: { opensAppToForeground: true },
+    },
+  ]);
 }
 
 interface PingNotificationData {
   type?: string;
   activityId?: string;
+  groupId?: string;
+  directionsUrl?: string;
 }
 
 /** Both notification types mean the same thing to whoever receives one: report where you are. */
@@ -56,6 +73,22 @@ export function registerNotificationResponseHandler() {
     const data = response.notification.request.content.data as PingNotificationData;
     if (isLocationRequest(data)) {
       await respondToPing(data.activityId);
+      return;
+    }
+    if (
+      data?.type === ACTIVITY_REMINDER &&
+      response.actionIdentifier === DIRECTIONS_ACTION &&
+      data.directionsUrl
+    ) {
+      await Linking.openURL(data.directionsUrl);
+      return;
+    }
+    if (
+      (data?.type === ACTIVITY_PUBLISHED || data?.type === ACTIVITY_REMINDER) &&
+      data.activityId &&
+      data.groupId
+    ) {
+      router.push(`/(tabs)/groups/${data.groupId}/activities/${data.activityId}`);
     }
   });
 }

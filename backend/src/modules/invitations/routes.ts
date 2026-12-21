@@ -40,6 +40,18 @@ groupInvitationsRouter.get<{ groupId: string }>('/', async (req, res, next) => {
   }
 });
 
+groupInvitationsRouter.get<{ groupId: string }>('/candidates', async (req, res, next) => {
+  try {
+    const candidates = await invitationsService.listMemberCandidates(
+      req.params.groupId,
+      req.user!.id,
+    );
+    res.json({ candidates });
+  } catch (err) {
+    next(err);
+  }
+});
+
 // Nested under /api/activities/:activityId/invitations (visitor invites) and /guests
 export const activityInvitationsRouter = Router({ mergeParams: true });
 
@@ -73,6 +85,21 @@ activityInvitationsRouter.get<{ activityId: string }>('/invitations', async (req
     next(err);
   }
 });
+
+activityInvitationsRouter.get<{ activityId: string }>(
+  '/invitations/candidates',
+  async (req, res, next) => {
+    try {
+      const candidates = await invitationsService.listVisitorCandidates(
+        req.params.activityId,
+        req.user!.id,
+      );
+      res.json({ candidates });
+    } catch (err) {
+      next(err);
+    }
+  },
+);
 
 activityInvitationsRouter.get<{ activityId: string }>('/guests', async (req, res, next) => {
   try {

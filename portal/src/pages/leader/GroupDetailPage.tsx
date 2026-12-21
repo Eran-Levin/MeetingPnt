@@ -1,4 +1,9 @@
-import type { GroupChatMode, GroupMemberWithUser, GroupStatus } from '@meetingpnt/shared';
+import type {
+  GroupChatMode,
+  GroupMemberWithUser,
+  GroupStatus,
+  InviteCandidate,
+} from '@meetingpnt/shared';
 import { formatActivityWhen, isolate } from '@meetingpnt/shared';
 import { useQuery, useQueryClient } from '@tanstack/react-query';
 import { useState } from 'react';
@@ -16,12 +21,18 @@ import { PageContainer } from '../../components/ui/PageContainer.js';
 import { Select } from '../../components/ui/Select.js';
 import { EmptyState, SkeletonRows } from '../../components/ui/Skeleton.js';
 import { TextField } from '../../components/ui/TextField.js';
+import { useToast } from '../../components/ui/Toast.js';
+import { MultiDayActions } from '../../components/MultiDayActions.js';
+import { PersonNameFields } from '../../components/PersonNameFields.js';
+import { TimeZoneField } from '../../components/TimeZoneField.js';
+import { addPeople, contactOf, fullName } from '../../lib/addPeople.js';
 import { useAuthStore } from '../../store/authStore.js';
 
 const CHAT_MODES: GroupChatMode[] = ['two_way', 'announcements'];
 
 export function GroupDetailPage() {
   const { t } = useTranslation();
+  const showToast = useToast();
   const locale = useLocale();
   const { id } = useParams<{ id: string }>();
   const groupId = id!;
@@ -34,6 +45,7 @@ export function GroupDetailPage() {
   const [firstName, setFirstName] = useState('');
   const [lastName, setLastName] = useState('');
   const [phone, setPhone] = useState('');
+  const [selected, setSelected] = useState<InviteCandidate[]>([]);
   const [partySize, setPartySize] = useState(1);
   const [partyName, setPartyName] = useState('');
   const [inviteMessage, setInviteMessage] = useState<string | null>(null);
@@ -52,6 +64,10 @@ export function GroupDetailPage() {
     queryKey: ['groups', groupId, 'invitations'],
     queryFn: () => invitationsApi.listPending(groupId),
   });
+  const multiDayQuery = useQuery({
+    queryKey: ['groups', groupId, 'multi-day-events'],
+    queryFn: () => activitiesApi.listMultiDay(groupId),
+  });
   const activitiesQuery = useQuery({
     queryKey: ['groups', groupId, 'activities'],
     queryFn: () => activitiesApi.list(groupId),
@@ -59,20 +75,86 @@ export function GroupDetailPage() {
 
   const isLeader = groupQuery.data?.group.leaderId === currentUser?.id;
 
+  const candidatesQuery = useQuery({
+    queryKey: ['groups', groupId, 'candidates'],
+    queryFn: () => invitationsApi.listCandidates(groupId),
+    enabled: isLeader,
+  });
+
+  function refreshRoster() {
+    queryClient.invalidateQueries({ queryKey: ['groups', groupId, 'members'] });
+    queryClient.invalidateQueries({ queryKey: ['groups', groupId, 'invitations'] });
+    queryClient.invalidateQueries({ queryKey: ['groups', groupId, 'candidates'] });
+  }
+
+  // A party hangs off one person, so it is only offered while at most one is being added.
+  const partyDetails = (): { partySize?: number; partyName?: string } =>
+    partySize > 1 && selected.length <= 1
+      ? { partySize, ...(partyName.trim() ? { partyName: partyName.trim() } : {}) }
+      : {};
+
+  async function addSelected() {
+    const party = partyDetails();
+    const outcome = await addPeople(selected, (person) =>
+      invitationsApi
+        .invite(groupId, { ...contactOf(person), ...party })
+        .then((result) => ({ emailFailed: result.type === 'added' && result.emailFailed })),
+    );
+    const [only] = outcome.added;
+    const done =
+      outcome.added.length === 1
+        ? t('groupPage.added', { who: isolate(fullName(only!)) })
+        : outcome.added.length > 1
+          ? t('people.addedMany', { count: outcome.added.length })
+          : null;
+    const partyNote =
+      done && party.partySize ? t('groupPage.partyNote', { count: party.partySize - 1 }) : null;
+    setInviteMessage([done, partyNote].filter(Boolean).join(' ') || null);
+    const problems = [
+      ...(outcome.unmailed.length
+        ? [
+            t('people.emailFailed', {
+              who: outcome.unmailed.map((p) => isolate(fullName(p))).join(', '),
+            }),
+          ]
+        : []),
+      ...outcome.failed.map(({ person, error }) =>
+        t('people.addFailed', {
+          who: isolate(fullName(person)),
+          reason: apiErrorMessage(error, t('groupPage.inviteFailed')),
+        }),
+      ),
+    ];
+    setInviteError(problems.join(' ') || null);
+    // Whoever couldn't be added stays picked, ready to try again.
+    setSelected(outcome.failed.map((f) => f.person));
+    if (outcome.failed.length === 0) {
+      setPartySize(1);
+      setPartyName('');
+    }
+    refreshRoster();
+  }
+
   async function handleInvite(e: React.FormEvent) {
     e.preventDefault();
     setInviteMessage(null);
     setInviteError(null);
+    if (selected.length > 0 && (firstName.trim() || lastName.trim())) {
+      setInviteError(t('people.finishPick'));
+      return;
+    }
     setInviting(true);
     try {
+      if (selected.length > 0) {
+        await addSelected();
+        return;
+      }
       const result = await invitationsApi.invite(groupId, {
         email,
         firstName,
         lastName,
         ...(phone.trim() ? { phone: phone.trim() } : {}),
-        ...(partySize > 1
-          ? { partySize, ...(partyName.trim() ? { partyName: partyName.trim() } : {}) }
-          : {}),
+        ...partyDetails(),
       });
       const who = `${firstName} ${lastName}`.trim();
       const partyNote = partySize > 1 ? t('groupPage.partyNote', { count: partySize - 1 }) : '';
@@ -86,14 +168,16 @@ export function GroupDetailPage() {
           .filter(Boolean)
           .join(' '),
       );
+      if (result.type === 'added' && result.emailFailed) {
+        setInviteError(t('people.emailFailed', { who: isolate(who) }));
+      }
       setEmail('');
       setFirstName('');
       setLastName('');
       setPhone('');
       setPartySize(1);
       setPartyName('');
-      queryClient.invalidateQueries({ queryKey: ['groups', groupId, 'members'] });
-      queryClient.invalidateQueries({ queryKey: ['groups', groupId, 'invitations'] });
+      refreshRoster();
     } catch (err) {
       setInviteError(apiErrorMessage(err, t('groupPage.inviteFailed')));
     } finally {
@@ -101,9 +185,17 @@ export function GroupDetailPage() {
     }
   }
 
-  async function handleRemoveMember(userId: string) {
-    await groupsApi.removeMember(groupId, userId);
+  async function handleRemoveMember(member: GroupMemberWithUser) {
+    const confirmed = window.confirm(
+      t('groupPage.confirmRemove', {
+        name: isolate(member.user.name),
+        group: isolate(groupQuery.data?.group.name ?? ''),
+      }),
+    );
+    if (!confirmed) return;
+    await groupsApi.removeMember(groupId, member.userId);
     queryClient.invalidateQueries({ queryKey: ['groups', groupId, 'members'] });
+    queryClient.invalidateQueries({ queryKey: ['groups', groupId, 'candidates'] });
   }
 
   async function handleRevoke(invitationId: string) {
@@ -112,7 +204,14 @@ export function GroupDetailPage() {
   }
 
   async function handlePublishSeries(seriesId: string) {
-    await activitiesApi.publishSeries(seriesId);
+    const { invited } = await activitiesApi.publishSeries(seriesId);
+    if (invited > 0) showToast(t('publishToast.invited', { count: invited }));
+    queryClient.invalidateQueries({ queryKey: ['groups', groupId, 'activities'] });
+  }
+
+  async function handlePublishMultiDay(multiDayEventId: string) {
+    const { invited } = await activitiesApi.publishMultiDay(multiDayEventId);
+    if (invited > 0) showToast(t('publishToast.invited', { count: invited }));
     queryClient.invalidateQueries({ queryKey: ['groups', groupId, 'activities'] });
   }
 
@@ -125,6 +224,16 @@ export function GroupDetailPage() {
   async function handleChatModeChange(chatMode: GroupChatMode) {
     await groupsApi.update(groupId, { chatMode });
     queryClient.invalidateQueries({ queryKey: ['groups', groupId] });
+  }
+
+  async function handleTimeZoneChange(timeZone: string | null) {
+    try {
+      await groupsApi.update(groupId, { timeZone });
+      queryClient.invalidateQueries({ queryKey: ['groups', groupId] });
+      queryClient.invalidateQueries({ queryKey: ['groups', groupId, 'activities'] });
+    } catch (err) {
+      showToast(apiErrorMessage(err, t('timeZone.saveFailed')));
+    }
   }
 
   async function handleDeleteGroup() {
@@ -157,12 +266,22 @@ export function GroupDetailPage() {
     partyMembersById.get(member.party.id)!.push(member);
   }
   const activities = activitiesQuery.data?.activities ?? [];
-  const standaloneActivities = activities.filter((a) => !a.seriesId);
+  const standaloneActivities = activities.filter((a) => !a.seriesId && !a.multiDayEventId);
   const seriesGroups = new Map<string, typeof standaloneActivities>();
+  const multiDayGroups = new Map<string, typeof standaloneActivities>();
   for (const activity of activities) {
-    if (!activity.seriesId) continue;
-    seriesGroups.set(activity.seriesId, [...(seriesGroups.get(activity.seriesId) ?? []), activity]);
+    if (activity.multiDayEventId) {
+      multiDayGroups.set(activity.multiDayEventId, [
+        ...(multiDayGroups.get(activity.multiDayEventId) ?? []),
+        activity,
+      ]);
+    } else if (activity.seriesId) {
+      seriesGroups.set(activity.seriesId, [...(seriesGroups.get(activity.seriesId) ?? []), activity]);
+    }
   }
+  const multiDayEvents = new Map(
+    (multiDayQuery.data?.multiDayEvents ?? []).map((event) => [event.id, event]),
+  );
 
   return (
     <PageContainer wide>
@@ -218,6 +337,15 @@ export function GroupDetailPage() {
               </Select>
             )}
             {isLeader && (
+              <TimeZoneField
+                ariaLabel={t('timeZone.label')}
+                value={groupQuery.data.group.timeZone}
+                inheritedZone={currentUser?.timeZone}
+                onChange={handleTimeZoneChange}
+                className="max-w-56 py-1.5"
+              />
+            )}
+            {isLeader && (
               <Button variant="danger" size="sm" disabled={deleting} onClick={handleDeleteGroup}>
                 {deleting ? t('groupPage.deleting') : t('groupPage.delete')}
               </Button>
@@ -247,7 +375,7 @@ export function GroupDetailPage() {
                   member={member}
                   isLeader={isLeader}
                   isGroupLeader={member.userId === groupQuery.data?.group.leaderId}
-                  onRemove={() => handleRemoveMember(member.userId)}
+                  onRemove={() => handleRemoveMember(member)}
                 />
               ))}
               {partyOrder.map((partyId) => {
@@ -264,7 +392,7 @@ export function GroupDetailPage() {
                         member={member}
                         isLeader={isLeader}
                         isGroupLeader={member.userId === groupQuery.data?.group.leaderId}
-                        onRemove={() => handleRemoveMember(member.userId)}
+                        onRemove={() => handleRemoveMember(member)}
                         indented
                         isRep={member.party?.isRep}
                       />
@@ -287,60 +415,71 @@ export function GroupDetailPage() {
               {/* The leader already knows who they're adding, so the roster is complete from the
                   moment the invitation goes out rather than after the invitee signs up. */}
               <form onSubmit={handleInvite} className="flex flex-col gap-3">
-                <div className="grid grid-cols-1 gap-3 sm:grid-cols-2">
-                  <TextField
-                    label={t('common.firstName')}
-                    value={firstName}
-                    onChange={(e) => setFirstName(e.target.value)}
-                    required
-                  />
-                  <TextField
-                    label={t('common.lastName')}
-                    value={lastName}
-                    onChange={(e) => setLastName(e.target.value)}
-                    required
-                  />
-                </div>
-                <div className="grid grid-cols-1 gap-3 sm:grid-cols-2">
-                  <TextField
-                    label={t('common.email')}
-                    type="email"
-                    placeholder="member@example.com"
-                    value={email}
-                    onChange={(e) => setEmail(e.target.value)}
-                    required
-                  />
-                  <TextField
-                    label={t('common.phoneOptional')}
-                    type="tel"
-                    value={phone}
-                    onChange={(e) => setPhone(e.target.value)}
-                  />
-                </div>
-                <div className="grid grid-cols-1 gap-3 sm:grid-cols-2">
-                  <TextField
-                    label={t('groupPage.partySize')}
-                    type="number"
-                    min={1}
-                    value={partySize}
-                    onChange={(e) => setPartySize(Math.max(1, Number(e.target.value) || 1))}
-                  />
-                  {partySize > 1 && (
+                <PersonNameFields
+                  className="gap-3"
+                  people={candidatesQuery.data?.candidates ?? []}
+                  selected={selected}
+                  onSelectedChange={setSelected}
+                  firstName={firstName}
+                  lastName={lastName}
+                  onChange={(fields) => {
+                    if (fields.firstName !== undefined) setFirstName(fields.firstName);
+                    if (fields.lastName !== undefined) setLastName(fields.lastName);
+                    if (fields.email !== undefined) setEmail(fields.email);
+                    if (fields.phone !== undefined) setPhone(fields.phone);
+                  }}
+                />
+                {/* Picked people bring their own details; these are for someone new. */}
+                {selected.length === 0 && (
+                  <div className="grid grid-cols-1 gap-3 sm:grid-cols-2">
                     <TextField
-                      label={t('groupPage.partyName')}
-                      placeholder={t('groupPage.partyNamePlaceholder')}
-                      value={partyName}
-                      onChange={(e) => setPartyName(e.target.value)}
+                      label={t('common.email')}
+                      type="email"
+                      placeholder="member@example.com"
+                      value={email}
+                      onChange={(e) => setEmail(e.target.value)}
+                      required
                     />
-                  )}
-                </div>
-                {partySize > 1 && (
-                  <p className="text-xs text-ink-muted">
-                    {t('groupPage.partyHint', { count: partySize - 1 })}
-                  </p>
+                    <TextField
+                      label={t('common.phoneOptional')}
+                      type="tel"
+                      value={phone}
+                      onChange={(e) => setPhone(e.target.value)}
+                    />
+                  </div>
+                )}
+                {selected.length <= 1 && (
+                  <>
+                    <div className="grid grid-cols-1 gap-3 sm:grid-cols-2">
+                      <TextField
+                        label={t('groupPage.partySize')}
+                        type="number"
+                        min={1}
+                        value={partySize}
+                        onChange={(e) => setPartySize(Math.max(1, Number(e.target.value) || 1))}
+                      />
+                      {partySize > 1 && (
+                        <TextField
+                          label={t('groupPage.partyName')}
+                          placeholder={t('groupPage.partyNamePlaceholder')}
+                          value={partyName}
+                          onChange={(e) => setPartyName(e.target.value)}
+                        />
+                      )}
+                    </div>
+                    {partySize > 1 && (
+                      <p className="text-xs text-ink-muted">
+                        {t('groupPage.partyHint', { count: partySize - 1 })}
+                      </p>
+                    )}
+                  </>
                 )}
                 <Button type="submit" disabled={inviting} className="self-start">
-                  {inviting ? t('groupDetail.sending') : t('groupPage.inviteMember')}
+                  {inviting
+                    ? t('groupDetail.sending')
+                    : selected.length > 0
+                      ? t('people.add', { count: selected.length })
+                      : t('groupPage.inviteMember')}
                 </Button>
               </form>
               {inviteMessage && (
@@ -371,9 +510,16 @@ export function GroupDetailPage() {
           <div className="flex items-center justify-between">
             <h2 className="text-lg font-semibold text-ink">{t('groupDetail.activities')}</h2>
             {isLeader && (
-              <Link to={`/groups/${groupId}/activities/new`}>
-                <Button size="sm">{t('groupDetail.newActivity')}</Button>
-              </Link>
+              <div className="flex gap-2">
+                <Link to={`/groups/${groupId}/multi-day/new`}>
+                  <Button size="sm" variant="secondary">
+                    {t('groupDetail.newMultiDay')}
+                  </Button>
+                </Link>
+                <Link to={`/groups/${groupId}/activities/new`}>
+                  <Button size="sm">{t('groupDetail.newActivity')}</Button>
+                </Link>
+              </div>
             )}
           </div>
 
@@ -395,12 +541,51 @@ export function GroupDetailPage() {
                   <Card className="flex flex-wrap items-center justify-between gap-2 transition-shadow hover:shadow-md">
                     <span className="font-medium text-ink">{activity.title}</span>
                     <span className="flex items-center gap-2 text-sm text-ink-secondary">
-                      {formatActivityWhen(activity.startAt, activity.endAt, activity.allDay, locale)}
+                      {formatActivityWhen(activity.startAt, activity.endAt, activity.allDay, locale, activity.effectiveTimeZone)}
                       <Badge status={activity.status} />
                     </span>
                   </Card>
                 </Link>
               ))}
+
+              {[...multiDayGroups.entries()].map(([multiDayEventId, days]) => {
+                const draftCount = days.filter((d) => d.status === 'draft').length;
+                return (
+                  <Card key={multiDayEventId}>
+                    <div className="flex flex-wrap items-center justify-between gap-2">
+                      <p className="font-medium text-ink">
+                        {multiDayEvents.get(multiDayEventId)?.title ?? days[0]!.title}{' '}
+                        <span className="font-normal text-ink-muted">
+                          {t('groupDetail.multiDayDays', { count: days.length })}
+                        </span>
+                      </p>
+                      {isLeader && draftCount > 0 && (
+                        <Button size="sm" onClick={() => handlePublishMultiDay(multiDayEventId)}>
+                          {t('groupPage.publishAll', { count: draftCount })}
+                        </Button>
+                      )}
+                    </div>
+                    <div className="mt-2 flex flex-col divide-y divide-line">
+                      {days.map((activity) => (
+                        <Link
+                          key={activity.id}
+                          to={`/activities/${activity.id}`}
+                          className="flex items-center justify-between gap-2 py-2 text-sm hover:text-accent-text"
+                        >
+                          <span>{activity.title}</span>
+                          <span className="flex items-center gap-2 text-ink-secondary">
+                            {formatActivityWhen(activity.startAt, activity.endAt, activity.allDay, locale, activity.effectiveTimeZone)}
+                            <Badge status={activity.status} />
+                          </span>
+                        </Link>
+                      ))}
+                    </div>
+                    {isLeader && multiDayEvents.has(multiDayEventId) && (
+                      <MultiDayActions event={multiDayEvents.get(multiDayEventId)!} days={days} />
+                    )}
+                  </Card>
+                );
+              })}
 
               {[...seriesGroups.entries()].map(([seriesId, occurrences]) => {
                 const draftCount = occurrences.filter((o) => o.status === 'draft').length;
@@ -427,7 +612,7 @@ export function GroupDetailPage() {
                           className="flex items-center justify-between py-2 text-sm hover:text-accent-text"
                         >
                           <span>
-                            {formatActivityWhen(activity.startAt, activity.endAt, activity.allDay, locale)}
+                            {formatActivityWhen(activity.startAt, activity.endAt, activity.allDay, locale, activity.effectiveTimeZone)}
                           </span>
                           <Badge status={activity.status} />
                         </Link>

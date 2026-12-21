@@ -7,6 +7,11 @@ import { uploadsRouter } from './lib/uploads.js';
 import { errorHandler } from './middleware/errorHandler.js';
 import { adminRouter } from './modules/admin/routes.js';
 import {
+  adminCompaniesRouter,
+  companyInvitationsRouter,
+  operatorRouter,
+} from './modules/companies/routes.js';
+import {
   activityAttendanceRouter,
   meetingPointAttendanceRouter,
 } from './modules/attendance/routes.js';
@@ -15,7 +20,12 @@ import { calendarFeedRouter, calendarFeedSettingsRouter } from './modules/calend
 import { chatRouter } from './modules/chat/routes.js';
 import { directMessagesRouter } from './modules/directMessages/routes.js';
 import { groupsRouter } from './modules/groups/routes.js';
-import { activitiesRouter, groupActivitiesRouter } from './modules/activities/routes.js';
+import {
+  activitiesRouter,
+  groupActivitiesRouter,
+  groupMultiDayEventsRouter,
+  multiDayEventsRouter,
+} from './modules/activities/routes.js';
 import {
   activityInvitationsRouter,
   groupInvitationsRouter,
@@ -53,13 +63,18 @@ export function createApp() {
   app.use('/calendar', calendarFeedRouter);
 
   app.use('/api/auth', authRouter);
+  app.use('/api/admin/companies', adminCompaniesRouter);
   app.use('/api/admin', adminRouter);
+  app.use('/api/operator', operatorRouter);
+  app.use('/api/company-invitations', companyInvitationsRouter);
   app.use('/api/groups', groupsRouter);
   app.use('/api/groups', chatRouter);
   app.use('/api/groups/:groupId/invitations', groupInvitationsRouter);
   app.use('/api/invitations', invitationsRouter);
   app.use('/api/parties', partiesRouter);
   app.use('/api/groups/:groupId/activities', groupActivitiesRouter);
+  app.use('/api/groups/:groupId/multi-day-events', groupMultiDayEventsRouter);
+  app.use('/api/multi-day-events', multiDayEventsRouter);
   app.use('/api/activities', activitiesRouter);
   app.use('/api/activities', rsvpsRouter);
   app.use('/api/activities', activityAttendanceRouter);

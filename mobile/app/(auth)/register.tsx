@@ -1,4 +1,4 @@
-import { Link, useLocalSearchParams, useRouter } from 'expo-router';
+import { Link, Redirect, useLocalSearchParams, useRouter } from 'expo-router';
 import { useState } from 'react';
 import { StyleSheet } from 'react-native';
 import { authApi } from '../../src/api/authApi';
@@ -72,10 +72,13 @@ export default function RegisterScreen() {
     }
   }
 
+  // Reached only from an invitation: that link is what proves the address.
+  if (!invitationToken) return <Redirect href="/(auth)/login" />;
+
   return (
     <AuthLayout
       title={t('auth.register.title')}
-      subtitle={invitationToken ? t('auth.register.subtitle') : undefined}
+      subtitle={t('auth.register.subtitle')}
       error={error}
       footer={
         <Link href="/(auth)/login" style={[text.body, { color: color.accentText }]}>
@@ -98,6 +101,8 @@ export default function RegisterScreen() {
         autoCorrect={false}
         keyboardType="email-address"
         value={email}
+        // The invitation is for this address; the server refuses any other.
+        editable={false}
         onChangeText={setEmail}
       />
       <TextField

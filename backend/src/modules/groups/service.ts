@@ -7,12 +7,14 @@ import type {
   GroupWithRole,
   UpdateGroupDto,
 } from '@meetingpnt/shared';
+import { resolveTimeZone } from '@meetingpnt/shared';
 import type { Group, GroupMember, Party, User } from '@prisma/client';
 import { copyMeetingPoints } from '../../db/geo.js';
 import { prisma } from '../../db/prisma.js';
-import { assertTimeZone, shiftDays } from '../../lib/shiftDays.js';
+import { shiftDays } from '../../lib/shiftDays.js';
 import { displayName } from '../../lib/userName.js';
 import { HttpError } from '../../middleware/errorHandler.js';
+import { prepareRemovalForMember } from '../calendar/invitations.js';
 
 const STATUS_ORDER: Record<Group['status'], number> = {
   planned: 0,
@@ -36,7 +38,14 @@ async function groupIdsWithRunEvents(groupIds: string[]): Promise<Set<string>> {
   if (groupIds.length === 0) return new Set();
   const rows = await prisma.activity.groupBy({
     by: ['groupId'],
-    where: { groupId: { in: groupIds }, status: { in: ['in_progress', 'completed'] } },
+    // Started by the clock or by the leader. A published event whose time has come has begun; this
+    // is the cheap version of asking each event's status. An all-day event counts from the start of
+    // its day rather than from its first stop.
+    where: {
+      groupId: { in: groupIds },
+      status: 'published',
+      OR: [{ startedAt: { not: null } }, { startAt: { lte: new Date() } }],
+    },
   });
   return new Set(rows.map((row) => row.groupId));
 }
@@ -48,6 +57,7 @@ function toSharedGroup(group: Group, hasRunAnEvent = false): SharedGroup {
     description: group.description,
     status: deriveStatus(group.status, hasRunAnEvent),
     chatMode: group.chatMode,
+    timeZone: group.timeZone,
     leaderId: group.leaderId,
     createdAt: group.createdAt.toISOString(),
     updatedAt: group.updatedAt.toISOString(),
@@ -98,7 +108,7 @@ export async function assertMembership(groupId: string, userId: string) {
 export async function createGroup(leaderId: string, dto: CreateGroupDto) {
   const group = await prisma.$transaction(async (tx) => {
     const created = await tx.group.create({
-      data: { name: dto.name, description: dto.description, leaderId },
+      data: { name: dto.name, description: dto.description, timeZone: dto.timeZone ?? null, leaderId },
     });
     await tx.groupMember.create({
       data: { groupId: created.id, userId: leaderId, status: 'active' },
@@ -133,19 +143,19 @@ export async function duplicateGroup(
     throw new HttpError(403, 'leader_only_duplicate_group');
   }
 
-  const timeZone = dto.timeZone ?? 'UTC';
   const shift = dto.shiftDays ?? 0;
-  try {
-    assertTimeZone(timeZone);
-  } catch {
-    throw new HttpError(400, 'invalid_time_zone');
-  }
+  const leader = await prisma.user.findUnique({
+    where: { id: leaderId },
+    select: { timeZone: true },
+  });
 
   const created = await prisma.group.create({
     data: {
       name: dto.name,
       description: dto.description,
       chatMode: source.chatMode,
+      // A rerun of a trip happens where the trip happens, so the zone comes across unless changed.
+      timeZone: dto.timeZone === undefined ? source.timeZone : dto.timeZone,
       leaderId,
       members: { create: { userId: leaderId, status: 'active' } },
     },
@@ -156,7 +166,7 @@ export async function duplicateGroup(
       await copyRoster(sourceId, created.id, leaderId);
     }
     if (dto.copyEvents) {
-      await copyEvents(sourceId, created.id, leaderId, shift, timeZone);
+      await copyEvents(source, created, leaderId, shift, leader?.timeZone ?? null);
     }
   } catch (err) {
     // Half a copy is worse than none: the leader would find a group with some of the roster or
@@ -217,14 +227,15 @@ async function copyRoster(sourceId: string, targetId: string, leaderId: string) 
 }
 
 async function copyEvents(
-  sourceId: string,
-  targetId: string,
+  source: Group,
+  target: Group,
   leaderId: string,
   shiftDaysBy: number,
-  timeZone: string,
+  leaderTimeZone: string | null,
 ) {
+  const targetId = target.id;
   const events = await prisma.activity.findMany({
-    where: { groupId: sourceId, status: { not: 'cancelled' } },
+    where: { groupId: source.id, status: { not: 'cancelled' } },
     orderBy: { startAt: 'asc' },
   });
   if (events.length === 0) return;
@@ -232,26 +243,64 @@ async function copyEvents(
   // A series stays a series, under a new id so "publish all" on the copy can't touch the original.
   const newSeriesId = new Map<string, string>();
   const copies = events.map((event) => {
-    const startAt = shiftDays(event.startAt, shiftDaysBy, timeZone);
-    const endAt = shiftDays(event.endAt, shiftDaysBy, timeZone);
+    // Each event moves in its own zone, so an 08:00 start stays 08:00 there across a DST change.
+    const timeZone = resolveTimeZone({
+      activity: event.timeZone,
+      group: source.timeZone,
+      leader: leaderTimeZone,
+    });
+    const startAt = shiftDays(event.startAt, shiftDaysBy, timeZone ?? 'UTC');
+    const endAt = shiftDays(event.endAt, shiftDaysBy, timeZone ?? 'UTC');
     let seriesId: string | null = null;
     if (event.seriesId) {
       seriesId = newSeriesId.get(event.seriesId) ?? randomUUID();
       newSeriesId.set(event.seriesId, seriesId);
     }
-    return { event, id: randomUUID(), seriesId, startAt, endAt };
+    // The copy keeps meaning the same place: if the new group would put an event in a different
+    // zone than the source did, the event carries its zone explicitly instead of drifting.
+    const targetDefault = resolveTimeZone({ group: target.timeZone, leader: leaderTimeZone });
+    const eventZone =
+      event.timeZone ?? (timeZone !== null && timeZone !== targetDefault ? timeZone : null);
+    return { event, id: randomUUID(), seriesId, startAt, endAt, eventZone };
   });
 
+  // A multi-day event stays one: its days arrive grouped under a new container, so the copy shows
+  // a trip as a trip rather than a run of loose days.
+  const sourceContainerIds = [
+    ...new Set(events.map((e) => e.multiDayEventId).filter((id) => id !== null)),
+  ];
+  const newContainerId = new Map<string, string>();
+  if (sourceContainerIds.length > 0) {
+    const containers = await prisma.multiDayEvent.findMany({
+      where: { id: { in: sourceContainerIds } },
+    });
+    for (const container of containers) {
+      const created = await prisma.multiDayEvent.create({
+        data: {
+          groupId: targetId,
+          title: container.title,
+          description: container.description,
+          createdBy: leaderId,
+        },
+      });
+      newContainerId.set(container.id, created.id);
+    }
+  }
+
   await prisma.activity.createMany({
-    data: copies.map(({ event, id, seriesId, startAt, endAt }) => ({
+    data: copies.map(({ event, id, seriesId, startAt, endAt, eventZone }) => ({
       id,
       groupId: targetId,
       seriesId,
+      multiDayEventId: event.multiDayEventId
+        ? (newContainerId.get(event.multiDayEventId) ?? null)
+        : null,
       title: event.title,
       description: event.description,
       startAt,
       endAt,
       allDay: event.allDay,
+      timeZone: eventZone,
       transportMode: event.transportMode,
       requiresRsvp: event.requiresRsvp,
       singleLocation: event.singleLocation,
@@ -286,7 +335,8 @@ export async function listMyGroups(userId: string): Promise<GroupWithRole[]> {
     where: {
       groupId: { in: groups.map((g) => g.id) },
       endAt: { gte: new Date() },
-      status: { in: ['published', 'in_progress'] },
+      status: 'published',
+      endedAt: null,
     },
     _min: { startAt: true },
   });
@@ -362,5 +412,8 @@ export async function removeMember(groupId: string, targetUserId: string, reques
     throw new HttpError(404, 'member_not_found');
   }
 
+  // Read while they are still on the roster, sent once they are off it.
+  const calendar = await prepareRemovalForMember(groupId, targetUserId);
   await prisma.groupMember.update({ where: { id: membership.id }, data: { status: 'removed' } });
+  calendar.send();
 }
