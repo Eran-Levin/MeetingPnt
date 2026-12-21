@@ -297,6 +297,12 @@ model Activity {
   status        ActivityStatus @default(draft)
   startedAt     DateTime?      @map("started_at")
   endedAt       DateTime?      @map("ended_at")
+  // Null for events published before this was recorded.
+  publishedAt   DateTime?      @map("published_at")
+  // The start each reminder was last sent for. Differs from the current start = not sent yet, so a
+  // moved event is reminded about again (see modules/reminders).
+  tomorrowReminderFor DateTime? @map("tomorrow_reminder_for")
+  todayReminderFor    DateTime? @map("today_reminder_for")
   // Where the group is right now — the stop the apps show and the ETA is measured to. Deliberately
   // a stored pointer rather than "the newest meeting point": once the leader plans the whole
   // itinerary up front, the newest point is the *last* stop, not the current one. Left as a plain
@@ -326,6 +332,7 @@ model Activity {
   guests            ActivityGuest[]
 
   @@index([groupId, startAt])
+  @@index([status, startAt])
   @@index([seriesId])
   @@index([multiDayEventId])
   @@map("activities")

@@ -18,6 +18,9 @@ const envSchema = z.object({
   PORTAL_URL: z.string().default('http://localhost:5173'),
   MOBILE_DEEP_LINK_SCHEME: z.string().default('meetingpnt'),
   CORS_ORIGINS: z.string().default('http://localhost:5173'),
+  // Event reminder pushes. Off unless asked for: staging's database began as a copy of production's,
+  // push tokens included, and must not remind real people by itself.
+  EVENT_REMINDERS: z.enum(['on', 'off']).default('off'),
   SEED_ADMIN_EMAIL: z.string().email().default('admin@meetingpnt.dev'),
   SEED_ADMIN_PASSWORD: z.string().min(8).default('changeme123'),
   SEED_ADMIN_NAME: z.string().default('MeetingPnt Admin'),

@@ -874,6 +874,9 @@ export const en = {
     whereAreYou: 'Where are you?',
     pingBody: 'The leader of {{group}} requested your location for {{title}}.',
     leaderAskBody: '{{name}} asked where you are in {{title}}.',
+    reminderTomorrow: 'Tomorrow at {{time}}',
+    reminderTomorrowAllDay: 'Tomorrow',
+    reminderToday: 'Today at {{time}}',
   },
   email: {
     inviterFallback: 'A MeetingPnt leader',

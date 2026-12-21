@@ -1,0 +1,24 @@
+# Wakes the production API once an hour so event reminders go out (see "Turn on event reminders" in
+# DEPLOYMENT.md). The server sweeps for due reminders when it boots and every 10 minutes while awake,
+# so a call at :55 is followed by a sweep just after the hour. Never more often than hourly: Render's
+# free tier sleeps after 15 idle minutes, and every 15 minutes would keep it awake around the clock,
+# using up the 750 hours that staging and production share.
+#
+# GitHub runs scheduled workflows from the default branch only, often some minutes late, and turns
+# them off after 60 days without activity in the repository.
+name: Wake API for reminders
+
+on:
+  schedule:
+    - cron: '55 * * * *'
+  workflow_dispatch:
+
+permissions: {}
+
+jobs:
+  wake:
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    steps:
+      - name: GET /health
+        run: curl --silent --show-error --fail --max-time 120 --retry 2 https://api.meetingpnt.com/health
