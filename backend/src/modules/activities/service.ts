@@ -210,7 +210,10 @@ export async function publishSeries(seriesId: string, requesterId: string) {
   const requiresRsvpByActivity = new Map(occurrences.map((o) => [o.id, o.requiresRsvp]));
 
   const updated = await prisma.$transaction(async (tx) => {
-    await tx.activity.updateMany({ where: { id: { in: draftIds } }, data: { status: 'published' } });
+    await tx.activity.updateMany({
+      where: { id: { in: draftIds } },
+      data: { status: 'published', publishedAt: new Date() },
+    });
     // The start each date goes out with — what a later change to just that date refers back to.
     await tx.$executeRaw`
       UPDATE activities SET invited_instance_start = start_at WHERE id IN (${Prisma.join(draftIds)})
@@ -350,7 +353,7 @@ export async function publishMultiDayEvent(multiDayEventId: string, requesterId:
   const updated = await prisma.$transaction(async (tx) => {
     await tx.activity.updateMany({
       where: { id: { in: drafts.map((d) => d.id) } },
-      data: { status: 'published' },
+      data: { status: 'published', publishedAt: new Date() },
     });
     await tx.rsvp.createMany({
       data: drafts.flatMap((day) =>
@@ -774,7 +777,7 @@ export async function publishActivity(activityId: string, requesterId: string) {
   const updated = await prisma.$transaction(async (tx) => {
     const publishedActivity = await tx.activity.update({
       where: { id: activityId },
-      data: { status: 'published' },
+      data: { status: 'published', publishedAt: new Date() },
     });
 
     await tx.rsvp.createMany({

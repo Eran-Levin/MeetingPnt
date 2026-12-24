@@ -862,6 +862,9 @@ export const he: Catalog = {
     whereAreYou: 'איפה אתם?',
     pingBody: 'מוביל הקבוצה {{group}} ביקש את המיקום שלכם עבור {{title}}.',
     leaderAskBody: '{{name}} שאל/ה איפה אתם ב-{{title}}.',
+    reminderTomorrow: 'מחר ב-{{time}}',
+    reminderTomorrowAllDay: 'מחר',
+    reminderToday: 'היום ב-{{time}}',
   },
   email: {
     inviterFallback: 'מוביל ב-MeetingPnt',

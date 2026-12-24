@@ -254,6 +254,18 @@ ordinary events in the same group, and they *do* take RSVPs.
     limit; a failure is logged and the event is published regardless.
   - All-day trips are stored as local-midnight instants with no time zone, so the day is
     recovered by rounding (`compactDay`).
+- **Two reminders, and nobody is woken by one** (MPNT-16). "Tomorrow at 06:00" goes at 19:00 the
+  evening before, while there is still time to set an alarm; "Today at 18:00" goes two hours before,
+  but never before 08:00, so an event starting before 10:00 gets only the evening one. All on the
+  event's clock (`dueReminder` in `shared/src/utils/eventReminders.ts`); an event with no time zone
+  set anywhere gets none. Trip days follow the same rule, from their first stop. Sent to the leader,
+  the roster and visitors, except whoever declined. There is no setting for leaders or members, on
+  purpose, until someone asks. An event published after a reminder's moment skips it, since the
+  publish push just said it.
+  **Reminders are found by a sweep, not queued per event** (`backend/src/modules/reminders`): each
+  one sent is stored as the start it was sent *for*, so a moved event is due again with nothing to
+  reset. The sweep also runs at boot, so waking a sleeping server is enough to send what is due.
+  Off unless `EVENT_REMINDERS=on`, because staging's database holds production's push tokens.
 - **The subscription feed exists but is not the main road.** `User.calendarToken` and
   `/calendar/<token>.ics` (`backend/src/modules/calendar`) give each user a private link that
   Google, Apple or Outlook re-reads; it is offered only in mobile Account. It was on the portal's

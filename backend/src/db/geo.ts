@@ -67,11 +67,14 @@ export async function listMeetingPoints(activityId: string): Promise<MeetingPoin
  * calendar feed, which needs a location per event and would otherwise ask once per activity. */
 export async function listFirstMeetingPoints(
   activityIds: string[],
-): Promise<{ activityId: string; label: string | null; googleMapsUrl: string }[]> {
+): Promise<
+  { activityId: string; label: string | null; googleMapsUrl: string; lat: number; lng: number }[]
+> {
   if (activityIds.length === 0) return [];
   return prisma.$queryRaw`
     SELECT DISTINCT ON (activity_id)
-      activity_id AS "activityId", label, google_maps_url AS "googleMapsUrl"
+      activity_id AS "activityId", label, google_maps_url AS "googleMapsUrl",
+      ST_Y(location::geometry) AS lat, ST_X(location::geometry) AS lng
     FROM meeting_points
     WHERE activity_id IN (${Prisma.join(activityIds)})
     ORDER BY activity_id, created_at ASC

@@ -9,6 +9,8 @@ interface PushMessage {
   data?: Record<string, unknown>;
   priority?: 'default' | 'high';
   categoryId?: string;
+  /** Seconds the push stays worth delivering to a phone that is off. */
+  ttl?: number;
 }
 
 export async function sendPushNotifications(messages: PushMessage[]) {
@@ -24,6 +26,7 @@ export async function sendPushNotifications(messages: PushMessage[]) {
       data: m.data,
       priority: m.priority ?? 'default',
       categoryId: m.categoryId,
+      ttl: m.ttl,
     })),
   );
 
