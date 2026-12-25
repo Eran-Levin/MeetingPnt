@@ -7,6 +7,7 @@ import { sendPasswordResetEmail } from '../../lib/resendClient.js';
 import { toLocale } from '../../lib/userName.js';
 import { HttpError } from '../../middleware/errorHandler.js';
 import { claimCompanyInvites } from '../companies/service.js';
+import { clearSignInFailures, limitPasswordReset } from './limits.js';
 
 /**
  * Forgetting a password. The link is a signed token like the email-confirmation one (own secret, so
@@ -36,18 +37,10 @@ const fingerprint = (passwordHash: string) =>
  * an account — while per IP is refused outright, which says nothing about any address.
  */
 const PER_ADDRESS_GAP_MS = 60_000;
-const PER_IP_WINDOW_MS = 15 * 60_000;
-const PER_IP_MAX = 8;
 const lastSentAt = new Map<string, number>();
-const ipHits = new Map<string, number[]>();
 
 function prune(now: number) {
   for (const [key, at] of lastSentAt) if (now - at > PER_ADDRESS_GAP_MS) lastSentAt.delete(key);
-  for (const [ip, hits] of ipHits) {
-    const recent = hits.filter((at) => now - at < PER_IP_WINDOW_MS);
-    if (recent.length) ipHits.set(ip, recent);
-    else ipHits.delete(ip);
-  }
 }
 
 /**
@@ -57,9 +50,7 @@ function prune(now: number) {
 export async function requestPasswordReset(emailInput: string, ip: string) {
   const now = Date.now();
   prune(now);
-  const hits = ipHits.get(ip) ?? [];
-  if (hits.length >= PER_IP_MAX) throw new HttpError(429, 'too_many_requests');
-  ipHits.set(ip, [...hits, now]);
+  limitPasswordReset(ip);
 
   const email = emailInput.trim();
   const user = await prisma.user.findFirst({ where: { email: { equals: email, mode: 'insensitive' } } });
@@ -114,5 +105,6 @@ export async function resetPassword(token: string, password: string) {
     }),
     prisma.refreshToken.deleteMany({ where: { userId: user.id } }),
   ]);
+  clearSignInFailures(user.email);
   if (!user.emailVerifiedAt) await claimCompanyInvites(user.id);
 }
