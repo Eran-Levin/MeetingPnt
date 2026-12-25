@@ -2,10 +2,12 @@ import { Router } from 'express';
 import type { Request, Response } from 'express';
 import { forgotPasswordSchema, loginSchema, registerSchema, resetPasswordSchema } from '@meetingpnt/shared';
 import { env } from '../../config/env.js';
+import { clientIp } from '../../lib/clientIp.js';
 import { authenticate } from '../../middleware/authenticate.js';
 import { HttpError } from '../../middleware/errorHandler.js';
 import { validate } from '../../middleware/validate.js';
 import { parseDurationMs } from '../../lib/duration.js';
+import { limitRegistration, withSignInLimit } from './limits.js';
 import * as authService from './service.js';
 import { requestPasswordReset, resetPassword } from './passwordReset.js';
 import { resendVerificationLink, verifyEmail } from './emailVerification.js';
@@ -34,6 +36,7 @@ function extractRefreshToken(req: Request): string | undefined {
 
 authRouter.post('/register', validate(registerSchema), async (req, res, next) => {
   try {
+    limitRegistration(clientIp(req), !!(req.body.invitationToken || req.body.companyInviteToken));
     const { user, accessToken, refreshToken } = await authService.register(req.body);
     setRefreshCookie(res, refreshToken);
     res.status(201).json({ user, accessToken, refreshToken });
@@ -44,7 +47,11 @@ authRouter.post('/register', validate(registerSchema), async (req, res, next) =>
 
 authRouter.post('/login', validate(loginSchema), async (req, res, next) => {
   try {
-    const { user, accessToken, refreshToken } = await authService.login(req.body);
+    const { user, accessToken, refreshToken } = await withSignInLimit(
+      req.body.email,
+      clientIp(req),
+      () => authService.login(req.body),
+    );
     setRefreshCookie(res, refreshToken);
     res.json({ user, accessToken, refreshToken });
   } catch (err) {
@@ -101,7 +108,7 @@ authRouter.post('/verification-email', authenticate, async (req, res, next) => {
 // Public, and answers 204 whether or not the address has an account.
 authRouter.post('/forgot-password', validate(forgotPasswordSchema), async (req, res, next) => {
   try {
-    await requestPasswordReset(req.body.email, req.ip ?? 'unknown');
+    await requestPasswordReset(req.body.email, clientIp(req));
     res.status(204).send();
   } catch (err) {
     next(err);

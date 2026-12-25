@@ -237,6 +237,30 @@ redirects and the app still shows the landing page itself at `/`.
 | 4 | `npm run seed` | Me |
 | 5 | Verify all three personas log in | Claude |
 
+## Database backups
+
+Neon's free plan can only go back six hours. `.github/workflows/backup-database.yml` copies the
+production database to a private Backblaze bucket every night (01:17 UTC), after restoring the copy
+into a throwaway database to prove it works. GitHub emails you if a night fails.
+
+**One-time setup**
+
+| # | Action | Who |
+|---|---|---|
+| 1 | Backblaze → Create a bucket, e.g. `meetingpnt-backups`, **Private**, separate from the photos | Me |
+| 2 | Its Lifecycle Settings → custom rule, empty prefix: hide after 30 days, delete 1 day after hiding. Without it, copies pile up forever | Me |
+| 3 | Application Keys → new key limited to that bucket, **write only**: a leaked key can then neither read nor delete a backup | Me |
+| 4 | Neon → production branch → connection string | Me |
+| 5 | GitHub → repo → Settings → Secrets and variables → Actions, add: `BACKUP_DATABASE_URL`, `BACKUP_S3_ENDPOINT` (with `https://`), `BACKUP_S3_REGION`, `BACKUP_S3_BUCKET`, `BACKUP_S3_ACCESS_KEY_ID`, `BACKUP_S3_SECRET_ACCESS_KEY`. Only there, never in chat or a commit | Me |
+| 6 | Once merged: GitHub → Actions → "Back up database" → Run workflow. It should end green with a `.dump` file in the bucket | Me |
+
+The repository is public, and so are its logs and artifacts: the dump goes only to the bucket.
+
+**Restoring** — into a new, empty Neon branch or database, never over production. Download the
+`.dump` from Backblaze, then, with the client of the same Postgres major version or newer:
+`pg_restore --no-owner --no-privileges --exit-on-error -d "<direct connection string of the EMPTY database>" <file>.dump`.
+Check it, then point Render's `DATABASE_URL` at it. Photos are not in it; they live in their own bucket.
+
 ## Rotate the FCM key
 
 | # | Action | Who |

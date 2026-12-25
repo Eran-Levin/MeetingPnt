@@ -171,6 +171,10 @@ ordinary events in the same group, and they *do* take RSVPs.
   screen). Resetting deletes every refresh token of that user and, if the email was unconfirmed, counts as confirming it. A failed
   send is an error (`deliver`), which for an existing account does tell the caller the address is known — accepted over a quiet
   success. Limits are in memory, like the confirmation email's.
+- **Guessing passwords is limited per account, loosely per address** (MPNT-17, `backend/src/modules/auth/limits.ts`). Ten wrong
+  passwords for one email, or fifty from one address, and sign-in is refused for up to 15 minutes. Only failures count, because a whole
+  class can share one Wi-Fi address; an emailed password reset lifts the account's lock. The visitor's address comes from
+  `clientIp`, never `req.ip`: on Render that is a proxy's, a different one each time, and the reset limit silently never applied.
 - **There is no open sign-up.** An account is created from an emailed link (group or tour-company
   invitation) or by "Start leading" on the web, which then has to be confirmed; the server refuses
   anything else, and the phone app has no register link. The phone's old one made accounts that
