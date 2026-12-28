@@ -77,7 +77,8 @@ authRouter.post('/logout', async (req, res, next) => {
   try {
     const token = extractRefreshToken(req);
     if (token) {
-      await authService.logout(token);
+      const pushToken = req.body?.pushToken;
+      await authService.logout(token, typeof pushToken === 'string' ? pushToken : undefined);
     }
     clearRefreshCookie(res);
     res.status(204).send();

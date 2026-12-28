@@ -12,8 +12,13 @@ export const authApi = {
       body: { refreshToken },
       skipAuth: true,
     }),
-  logout: (refreshToken: string) =>
-    apiFetch<void>('/api/auth/logout', { method: 'POST', body: { refreshToken }, skipAuth: true }),
+  /** `pushToken` is this phone's, so the account's notifications stop coming to it. */
+  logout: (refreshToken: string, pushToken?: string) =>
+    apiFetch<void>('/api/auth/logout', {
+      method: 'POST',
+      body: { refreshToken, pushToken },
+      skipAuth: true,
+    }),
   forgotPassword: (email: string) =>
     apiFetch<void>('/api/auth/forgot-password', { method: 'POST', body: { email }, skipAuth: true }),
   me: () => apiFetch<{ user: User }>('/api/auth/me'),
