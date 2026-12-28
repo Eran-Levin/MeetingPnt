@@ -253,6 +253,13 @@ export const pushTokenSchema = z.object({
   platform: z.enum(['ios', 'android']),
 });
 
+/** Why a phone could not sign up for notifications. Nobody on the phone is told, so it says so here. */
+export const pushTokenFailureSchema = z.object({
+  reason: z.enum(['permission_denied', 'no_project_id', 'token_error']),
+  detail: z.string().max(300).optional(),
+  platform: z.enum(['ios', 'android']),
+});
+
 export const updateLocaleSchema = z.object({
   locale: z.enum(LOCALES as [Locale, ...Locale[]]),
 });
