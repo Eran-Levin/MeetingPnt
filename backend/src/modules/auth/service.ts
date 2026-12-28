@@ -205,8 +205,18 @@ export async function refresh(rawToken: string) {
   return { user: toSharedUser(user), ...tokens };
 }
 
-export async function logout(rawToken: string) {
+/** `pushToken` is the phone being signed out; it stops getting this account's notifications. */
+export async function logout(rawToken: string, pushToken?: string) {
   const tokenHash = hashRefreshToken(rawToken);
+  if (pushToken) {
+    // Only this account's: by the time this arrives, someone else may have signed in on the phone.
+    const session = await prisma.refreshToken.findFirst({ where: { tokenHash } });
+    if (session) {
+      await prisma.pushToken.deleteMany({
+        where: { userId: session.userId, expoPushToken: pushToken },
+      });
+    }
+  }
   await prisma.refreshToken.updateMany({
     where: { tokenHash, revokedAt: null },
     data: { revokedAt: new Date() },
