@@ -22,19 +22,21 @@ work=$(mktemp -d)
 restored="meetingpnt-restore-check-$$"
 trap 'docker rm -f "$restored" >/dev/null 2>&1 || true; rm -rf "$work"' EXIT
 
-# Dump and restore with the server's own major version. PostGIS because the restore needs it.
-major=$(docker run --rm -e SOURCE_URL postgis/postgis:17-3.5 \
+# Dump and restore with the server's own major version. The dump uses the official image, which gets
+# minor releases promptly: a pg_dump older than Neon's server can write settings nothing else accepts
+# (`pg_attver`, November 2026). The restore uses the PostGIS image, because the data needs PostGIS.
+major=$(docker run --rm -e SOURCE_URL postgres:17 \
   sh -c 'psql "$SOURCE_URL" -XAtc "show server_version_num"' | tr -d '\r')
 case "$major" in
-  16????) image=postgis/postgis:16-3.5 ;;
-  17????) image=postgis/postgis:17-3.5 ;;
-  18????) image=postgis/postgis:18-3.6 ;;
+  16????) dump_image=postgres:16 image=postgis/postgis:16-3.5 ;;
+  17????) dump_image=postgres:17 image=postgis/postgis:17-3.5 ;;
+  18????) dump_image=postgres:18 image=postgis/postgis:18-3.6 ;;
   *) echo "No image chosen for Postgres $major; add one to this script" >&2; exit 1 ;;
 esac
 
 file="meetingpnt-$(date -u +%Y-%m-%dT%H%MZ).dump"
-echo "Dumping with $image"
-docker run --rm -e SOURCE_URL "$image" \
+echo "Dumping with $dump_image"
+docker run --rm -e SOURCE_URL "$dump_image" \
   sh -c 'pg_dump "$SOURCE_URL" --format=custom --no-owner --no-privileges' > "$work/$file"
 
 echo "Restoring it into a throwaway database"
