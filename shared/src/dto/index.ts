@@ -18,6 +18,7 @@ import type {
   partyMemberSchema,
   pingRequestSchema,
   pingResponseSchema,
+  pushTokenFailureSchema,
   pushTokenSchema,
   recurrenceRuleSchema,
   registerSchema,
@@ -57,6 +58,7 @@ export type OmwLocationDto = z.infer<typeof omwLocationSchema>;
 export type PingRequestDto = z.infer<typeof pingRequestSchema>;
 export type PingResponseDto = z.infer<typeof pingResponseSchema>;
 export type PushTokenDto = z.infer<typeof pushTokenSchema>;
+export type PushTokenFailureDto = z.infer<typeof pushTokenFailureSchema>;
 export type AttendanceEntryDto = z.infer<typeof attendanceEntrySchema>;
 export type UpdateAttendanceDto = z.infer<typeof updateAttendanceSchema>;
 export type SendMessageDto = z.infer<typeof sendMessageSchema>;

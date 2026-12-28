@@ -261,6 +261,18 @@ The repository is public, and so are its logs and artifacts: the dump goes only 
 `pg_restore --no-owner --no-privileges --exit-on-error -d "<direct connection string of the EMPTY database>" <file>.dump`.
 Check it, then point Render's `DATABASE_URL` at it. Photos are not in it; they live in their own bucket.
 
+## Someone didn't get a notification
+
+Render → the API service → Logs, search `[push]`. Render's free plan keeps only recent logs, so look soon.
+
+| Line | Meaning |
+|---|---|
+| `can't get notifications: permission_denied` | They turned notifications off for the app; it's in their phone's settings |
+| `can't get notifications: token_error` | The phone couldn't sign up; the reason follows. Logged each time the app opens |
+| `the app is gone from that phone` | Removed or reinstalled. Opening the app signs the phone up again |
+| `rejected (InvalidCredentials)` | The Firebase key is wrong, for everyone on Android: see "Rotate the FCM key" |
+| Nothing | It was delivered; or they never opened the app signed in (or have a version from before this was logged); or the server restarted within minutes of sending, before it could check |
+
 ## Rotate the FCM key
 
 | # | Action | Who |

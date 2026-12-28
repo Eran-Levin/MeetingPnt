@@ -1,11 +1,13 @@
 import { Router } from 'express';
 import multer from 'multer';
 import {
+  pushTokenFailureSchema,
   pushTokenSchema,
   updateLocaleSchema,
   updateNavAppSchema,
   updateTimeZoneSchema,
 } from '@meetingpnt/shared';
+import type { PushTokenFailureDto } from '@meetingpnt/shared';
 import { prisma } from '../../db/prisma.js';
 import { isSupportedImageMime, saveImage } from '../../lib/storage.js';
 import { toSharedUser } from '../../lib/userName.js';
@@ -110,4 +112,13 @@ usersRouter.post('/push-token', validate(pushTokenSchema), async (req, res, next
   } catch (err) {
     next(err);
   }
+});
+
+/** Only a log line: it answers "why didn't I get the notification" when someone asks. */
+usersRouter.post('/push-token/failure', validate(pushTokenFailureSchema), (req, res) => {
+  const { reason, detail, platform } = req.body as PushTokenFailureDto;
+  // Quoted, so text from a phone can't pass for a log line of its own.
+  const quoted = detail ? `: ${JSON.stringify(detail)}` : '';
+  console.warn(`[push] user ${req.user!.id} (${platform}) can't get notifications: ${reason}${quoted}`);
+  res.status(204).send();
 });
