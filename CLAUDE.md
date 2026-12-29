@@ -175,6 +175,10 @@ ordinary events in the same group, and they *do* take RSVPs.
   passwords for one email, or fifty from one address, and sign-in is refused for up to 15 minutes. Only failures count, because a whole
   class can share one Wi-Fi address; an emailed password reset lifts the account's lock. The visitor's address comes from
   `clientIp`, never `req.ip`: on Render that is a proxy's, a different one each time, and the reset limit silently never applied.
+- **Only the server saying no signs someone out** (MPNT-20). No signal, a sleeping server or a 5xx keeps the saved session: the phone
+  and the portal show "Can't reach MeetingPnt" with a retry, never the sign-in page, because a leader on a trail can't sign in again.
+  Refresh tokens are swapped on every use, but the old one keeps working until the new one is used (`RefreshToken.replacedById`), since
+  the answer carrying the new one can get lost. Signing out ends both. One device's expired session leaves the others alone.
 - **There is no open sign-up.** An account is created from an emailed link (group or tour-company
   invitation) or by "Start leading" on the web, which then has to be confirmed; the server refuses
   anything else, and the phone app has no register link. The phone's old one made accounts that

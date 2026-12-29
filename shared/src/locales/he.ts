@@ -24,6 +24,8 @@ export const he: Catalog = {
     phoneOptional: 'טלפון (לא חובה)',
     emailOptional: 'אימייל (לא חובה)',
     somethingWentWrong: 'משהו השתבש',
+    cantConnect: 'לא הצלחנו להתחבר ל-MeetingPnt כרגע. בדקו את החיבור לאינטרנט ונסו שוב.',
+    tryAgain: 'ניסיון נוסף',
     directions: 'ניווט',
     meetingPoint: 'נקודת מפגש',
     writeMessage: 'כתיבת הודעה…',

@@ -12,17 +12,24 @@ import type { User } from '@prisma/client';
 import { sendVerificationLink } from './emailVerification.js';
 import { assertInviteFor, claimCompanyInvites } from '../companies/service.js';
 
-async function issueTokens(user: User) {
+/** `replaces`: ids of the refresh tokens the new one takes over from. */
+async function issueTokens(user: User, replaces: string[] = []) {
   const accessToken = signAccessToken({ sub: user.id, role: user.role });
   const { raw, hash } = generateRefreshToken();
 
-  await prisma.refreshToken.create({
+  const created = await prisma.refreshToken.create({
     data: {
       userId: user.id,
       tokenHash: hash,
       expiresAt: new Date(Date.now() + parseDurationMs(env.JWT_REFRESH_EXPIRES_IN)),
     },
   });
+  if (replaces.length > 0) {
+    await prisma.refreshToken.updateMany({
+      where: { id: { in: replaces } },
+      data: { revokedAt: new Date(), replacedById: created.id },
+    });
+  }
 
   return { accessToken, refreshToken: raw };
 }
@@ -175,20 +182,28 @@ export async function login(input: LoginDto) {
   return { user: toSharedUser(user), ...tokens };
 }
 
+/**
+ * Each refresh token is used once and swapped for a new one. The answer can get lost, though (no
+ * signal, app closed while the server wakes, two tabs asking at once), leaving the client with only
+ * the old token. So the old one keeps working until the new one is used, which proves it arrived.
+ */
 export async function refresh(rawToken: string) {
   const tokenHash = hashRefreshToken(rawToken);
   const stored = await prisma.refreshToken.findFirst({ where: { tokenHash } });
 
-  if (!stored || stored.revokedAt || stored.expiresAt < new Date()) {
-    if (stored && !stored.revokedAt) {
-      // Reuse of an already-issued token past rotation is treated as compromise:
-      // revoke the whole family for this user.
-      await prisma.refreshToken.updateMany({
-        where: { userId: stored.userId, revokedAt: null },
-        data: { revokedAt: new Date() },
-      });
-    }
+  if (!stored || stored.expiresAt < new Date()) {
     throw new HttpError(401, 'invalid_refresh_token');
+  }
+
+  const replaces = [stored.id];
+  if (stored.revokedAt) {
+    const successor = stored.replacedById
+      ? await prisma.refreshToken.findUnique({ where: { id: stored.replacedById } })
+      : null;
+    if (!successor || successor.revokedAt) {
+      throw new HttpError(401, 'invalid_refresh_token');
+    }
+    replaces.push(successor.id);
   }
 
   const user = await prisma.user.findUnique({ where: { id: stored.userId } });
@@ -196,29 +211,25 @@ export async function refresh(rawToken: string) {
     throw new HttpError(401, 'invalid_refresh_token');
   }
 
-  await prisma.refreshToken.update({
-    where: { id: stored.id },
-    data: { revokedAt: new Date() },
-  });
-
-  const tokens = await issueTokens(user);
+  const tokens = await issueTokens(user, replaces);
   return { user: toSharedUser(user), ...tokens };
 }
 
 /** `pushToken` is the phone being signed out; it stops getting this account's notifications. */
 export async function logout(rawToken: string, pushToken?: string) {
   const tokenHash = hashRefreshToken(rawToken);
+  const session = await prisma.refreshToken.findFirst({ where: { tokenHash } });
+  if (!session) return;
   if (pushToken) {
     // Only this account's: by the time this arrives, someone else may have signed in on the phone.
-    const session = await prisma.refreshToken.findFirst({ where: { tokenHash } });
-    if (session) {
-      await prisma.pushToken.deleteMany({
-        where: { userId: session.userId, expoPushToken: pushToken },
-      });
-    }
+    await prisma.pushToken.deleteMany({
+      where: { userId: session.userId, expoPushToken: pushToken },
+    });
   }
+  // Its successor too, or this token could still be swapped for a new one (see `refresh`).
+  const ids = session.replacedById ? [session.id, session.replacedById] : [session.id];
   await prisma.refreshToken.updateMany({
-    where: { tokenHash, revokedAt: null },
+    where: { id: { in: ids }, revokedAt: null },
     data: { revokedAt: new Date() },
   });
 }
