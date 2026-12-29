@@ -40,17 +40,18 @@ async function rawFetch(path: string, options: RequestOptions = {}) {
 
 let refreshPromise: Promise<boolean> | null = null;
 
+/** False means the server refused. Anything else that goes wrong throws: it says nothing about the
+ * session, so it must not sign anyone out. */
 async function tryRefresh(): Promise<boolean> {
   if (!refreshPromise) {
     refreshPromise = (async () => {
       try {
         const res = await rawFetch('/api/auth/refresh', { method: 'POST', skipAuth: true });
-        if (!res.ok) return false;
+        if (res.status === 401) return false;
+        if (!res.ok) throw new ApiError(res.status, 'Could not refresh the session');
         const data = await res.json();
         useAuthStore.getState().setSession(data.user, data.accessToken);
         return true;
-      } catch {
-        return false;
       } finally {
         refreshPromise = null;
       }
