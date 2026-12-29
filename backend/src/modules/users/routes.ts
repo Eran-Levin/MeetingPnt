@@ -7,7 +7,7 @@ import {
   updateNavAppSchema,
   updateTimeZoneSchema,
 } from '@meetingpnt/shared';
-import type { PushTokenFailureDto } from '@meetingpnt/shared';
+import type { PushTokenDto, PushTokenFailureDto } from '@meetingpnt/shared';
 import { prisma } from '../../db/prisma.js';
 import { isSupportedImageMime, saveImage } from '../../lib/storage.js';
 import { toSharedUser } from '../../lib/userName.js';
@@ -97,17 +97,17 @@ usersRouter.put('/me/time-zone', validate(updateTimeZoneSchema), async (req, res
 
 usersRouter.post('/push-token', validate(pushTokenSchema), async (req, res, next) => {
   try {
-    await prisma.pushToken.upsert({
-      where: {
-        userId_expoPushToken: { userId: req.user!.id, expoPushToken: req.body.expoPushToken },
-      },
-      create: {
-        userId: req.user!.id,
-        expoPushToken: req.body.expoPushToken,
-        platform: req.body.platform,
-      },
-      update: { platform: req.body.platform },
-    });
+    const userId = req.user!.id;
+    const { expoPushToken, platform } = req.body as PushTokenDto;
+    await prisma.$transaction([
+      // A phone notifies whoever is signed in on it now, not everyone who ever was.
+      prisma.pushToken.deleteMany({ where: { expoPushToken, userId: { not: userId } } }),
+      prisma.pushToken.upsert({
+        where: { userId_expoPushToken: { userId, expoPushToken } },
+        create: { userId, expoPushToken, platform },
+        update: { platform },
+      }),
+    ]);
     res.status(204).send();
   } catch (err) {
     next(err);

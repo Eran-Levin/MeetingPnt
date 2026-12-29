@@ -23,6 +23,8 @@ export const en = {
     phoneOptional: 'Phone (optional)',
     emailOptional: 'Email (optional)',
     somethingWentWrong: 'Something went wrong',
+    cantConnect: "Can't reach MeetingPnt right now. Check your connection and try again.",
+    tryAgain: 'Try again',
     directions: 'Directions',
     meetingPoint: 'Meeting point',
     writeMessage: 'Write a message…',

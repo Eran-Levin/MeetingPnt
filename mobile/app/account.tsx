@@ -119,9 +119,10 @@ export default function AccountScreen() {
 
   async function handleLogout() {
     const refreshToken = await secureStore.getRefreshToken();
+    const pushToken = await secureStore.getPushToken();
     await endSession();
     router.replace('/(auth)/login');
-    if (refreshToken) authApi.logout(refreshToken).catch(() => undefined);
+    if (refreshToken) authApi.logout(refreshToken, pushToken ?? undefined).catch(() => undefined);
   }
 
   return (

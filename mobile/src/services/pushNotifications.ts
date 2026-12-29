@@ -4,6 +4,7 @@ import * as Device from 'expo-device';
 import * as Notifications from 'expo-notifications';
 import { Platform } from 'react-native';
 import { apiFetch } from '../api/client';
+import { secureStore } from './secureStore';
 
 type FailureReason = PushTokenFailureDto['reason'];
 
@@ -41,6 +42,7 @@ export async function registerForPushNotifications(): Promise<void> {
     console.warn('[push] could not get a push token', err);
     return reportFailure('token_error', err);
   }
+  await secureStore.setPushToken(expoPushToken);
   await apiFetch<void>('/api/users/push-token', {
     method: 'POST',
     body: { expoPushToken, platform: Platform.OS },
