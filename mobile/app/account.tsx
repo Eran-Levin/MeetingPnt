@@ -7,6 +7,7 @@ import { authApi } from '../src/api/authApi';
 import { apiErrorMessage, useTranslation } from '../src/i18n';
 import { usersApi } from '../src/api/usersApi';
 import { CalendarFeedSection } from '../src/features/account/CalendarFeedSection';
+import { faceTestAvailable } from '../src/features/faceTest/available';
 import { secureStore } from '../src/services/secureStore';
 import { endSession } from '../src/services/session';
 import { useAuthStore } from '../src/store/authStore';
@@ -199,6 +200,13 @@ export default function AccountScreen() {
       </Section>
 
       <CalendarFeedSection />
+
+      {faceTestAvailable && (
+        <Section label={t('faceTest.title')}>
+          <Text style={[text.secondary, styles.blurb]}>{t('faceTest.entryBlurb')}</Text>
+          <Button label={t('faceTest.open')} variant="secondary" onPress={() => router.push('/face-test')} />
+        </Section>
+      )}
 
       <Section label={t('account.session')}>
         <Button label={t('account.logOut')} variant="secondary" onPress={handleLogout} />

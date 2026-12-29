@@ -3,7 +3,7 @@
     "name": "MeetingPnt",
     "slug": "meetingpnt",
     "scheme": "meetingpnt",
-    "version": "0.0.1",
+    "version": "0.0.2",
     "runtimeVersion": { "policy": "appVersion" },
     "updates": { "url": "https://u.expo.dev/e68e7c42-2254-4870-818c-4b8c9cc20ada" },
     "orientation": "portrait",
