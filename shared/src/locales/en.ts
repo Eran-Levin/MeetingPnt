@@ -968,7 +968,7 @@ export const en = {
     storageFailed: 'Could not read or save faces on this phone.',
     switchCamera: 'Switch camera',
     addSection: 'Add a person',
-    addBlurb: 'Only someone who agreed. Get them alone in the picture, facing the camera, then tap Add.',
+    addBlurb: 'Only someone who agreed. Get them alone in the picture, facing the camera, then tap “Add this face”.',
     name: 'Name',
     add: 'Add this face',
     adding: 'Hold still… {{done}} of {{total}}',
