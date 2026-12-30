@@ -1,8 +1,8 @@
 import type {
   ActivityParticipation,
-  AttendanceStatus,
   AttendanceWithUser,
   RollCallEntry,
+  UpdateAttendanceDto,
 } from '@meetingpnt/shared';
 import { apiFetch } from './client';
 
@@ -22,10 +22,11 @@ export const attendanceApi = {
     apiFetch<{ participation: ActivityParticipation[] }>(
       `/api/activities/${activityId}/participation`,
     ),
-  mark: (meetingPointId: string, userId: string, status: AttendanceStatus) =>
+  /** Called through `markAttendance` in services/pendingMarks, which keeps marks made without signal. */
+  mark: (meetingPointId: string, entries: UpdateAttendanceDto['entries']) =>
     apiFetch<{ attendance: AttendanceWithUser[] }>(
       `/api/meeting-points/${meetingPointId}/attendance`,
-      { method: 'PUT', body: { entries: [{ userId, status }] } },
+      { method: 'PUT', body: { entries } },
     ),
   /** A member or visitor leaving an event that is under way. */
   leave: (activityId: string) =>

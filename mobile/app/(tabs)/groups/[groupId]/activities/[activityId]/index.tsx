@@ -24,6 +24,8 @@ import { MemberPanel } from '../../../../../../src/features/activity/MemberPanel
 import { RollCallList } from '../../../../../../src/features/activity/RollCallList';
 import { RouteList } from '../../../../../../src/features/activity/RouteList';
 import { VisitorInvite } from '../../../../../../src/features/activity/VisitorInvite';
+import { faceScanAvailable } from '../../../../../../src/features/faceScan/FaceCamera';
+import { markAttendance, sendPendingMarks, usePendingMarks, withPending } from '../../../../../../src/services/pendingMarks';
 import { getCurrentLocationSnapshot, watchPosition } from '../../../../../../src/services/location';
 import { useAuthStore } from '../../../../../../src/store/authStore';
 import {
@@ -135,7 +137,9 @@ export default function ActivityDetailScreen() {
     queryFn: () => attendanceApi.rollCall(currentPoint!.id),
     enabled: isLeader && !!currentPoint,
   });
-  const rollCall = rollCallQuery.data?.entries ?? [];
+  const pendingMarks = usePendingMarks((s) => (currentPoint ? s.marks[currentPoint.id] : undefined));
+  const marksStuck = usePendingMarks((s) => s.stuck);
+  const rollCall = withPending(rollCallQuery.data?.entries ?? [], pendingMarks);
 
   // The server's view of whether sharing is on, which survives closing the screen. Locally held
   // state only tracks it between renders.
@@ -222,9 +226,9 @@ export default function ActivityDetailScreen() {
   }
 
   async function handleMarkAttendance(userId: string, status: 'present' | 'absent') {
-    if (!currentPoint) return;
-    await attendanceApi.mark(currentPoint.id, userId, status);
-    refreshRollCall();
+    if (!currentPoint || !user) return;
+    const shown = rollCall.find((e) => e.user.id === userId)?.attendance ?? null;
+    await markAttendance(queryClient, user.id, currentPoint.id, userId, status, shown);
   }
 
   /** Answering on a member's behalf — they told the leader in person or by phone. */
@@ -299,7 +303,15 @@ export default function ActivityDetailScreen() {
       // Advancing is a single call: the server applies these edits to the planned stop (or
       // creates one if the plan has run out) and moves the group's position in the same step.
       if (mpMode === 'edit' && currentPoint) await meetingPointsApi.update(currentPoint.id, dto);
-      else await meetingPointsApi.advance(activityId, dto);
+      else {
+        // The next stop expects whoever was here at this one, so the marks have to get there first.
+        await sendPendingMarks(queryClient);
+        if (currentPoint && usePendingMarks.getState().marks[currentPoint.id]) {
+          setMpError(t('rollCall.notSentYet'));
+          return;
+        }
+        await meetingPointsApi.advance(activityId, dto);
+      }
 
       setMpMode(null);
       queryClient.invalidateQueries({ queryKey: ['activities', activityId, 'meeting-points'] });
@@ -576,6 +588,12 @@ export default function ActivityDetailScreen() {
         <RollCallList
           entries={rollCall}
           narrowed={earlierPoints.length > 0}
+          unsent={marksStuck && !!pendingMarks}
+          onScan={
+            faceScanAvailable
+              ? () => router.push(`/(tabs)/groups/${groupId}/activities/${activityId}/scan`)
+              : undefined
+          }
           onMark={handleMarkAttendance}
           onLocate={handleRequestLocation}
           onRsvpFor={handleRsvpForMember}

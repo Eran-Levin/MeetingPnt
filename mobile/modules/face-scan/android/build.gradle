@@ -1,0 +1,69 @@
+import java.security.MessageDigest
+
+plugins {
+  id 'com.android.library'
+  id 'expo-module-gradle-plugin'
+}
+
+group = 'com.meetingpnt'
+version = '0.0.1'
+
+// The two models come from OpenCV Zoo at build time rather than living in git: the recognizer is
+// 37 MB and would stay in the history for good. The checksums pin exactly what is accepted.
+// YuNet (finds faces) is MIT, SFace (tells them apart) is Apache-2.0.
+def zoo = 'https://media.githubusercontent.com/media/opencv/opencv_zoo/main/models'
+def models = [
+  'yunet.onnx': [
+    url: "${zoo}/face_detection_yunet/face_detection_yunet_2023mar.onnx",
+    sha256: '8f2383e4dd3cfbb4553ea8718107fc0423210dc964f9f4280604804ed2552fa4',
+  ],
+  'sface.onnx': [
+    url: "${zoo}/face_recognition_sface/face_recognition_sface_2021dec.onnx",
+    sha256: '0ba9fbfa01b5270c96627c4ef784da859931e02f04419c829e83484087c34e79',
+  ],
+]
+def modelsDir = layout.buildDirectory.dir('face-models').get().asFile
+
+def sha256Of = { File file ->
+  def digest = MessageDigest.getInstance('SHA-256')
+  file.eachByte(1 << 16) { bytes, count -> digest.update(bytes, 0, count) }
+  digest.digest().encodeHex().toString()
+}
+
+def downloadFaceModels = tasks.register('downloadFaceModels') {
+  outputs.dir(modelsDir)
+  outputs.upToDateWhen { models.every { name, m -> new File(modelsDir, name).exists() } }
+  doLast {
+    modelsDir.mkdirs()
+    models.each { name, model ->
+      def partial = new File(temporaryDir, name)
+      new URL(model.url).withInputStream { input -> partial.withOutputStream { it << input } }
+      def actual = sha256Of(partial)
+      if (actual != model.sha256) {
+        throw new GradleException("${name}: expected sha256 ${model.sha256}, got ${actual}")
+      }
+      new File(modelsDir, name).bytes = partial.bytes
+    }
+  }
+}
+
+android {
+  namespace 'com.meetingpnt.facescan'
+  defaultConfig {
+    versionCode 1
+    versionName '0.0.1'
+  }
+  sourceSets {
+    main.assets.srcDirs += modelsDir
+  }
+}
+
+tasks.named('preBuild').configure { dependsOn(downloadFaceModels) }
+
+dependencies {
+  def camerax = '1.4.2'
+  implementation "androidx.camera:camera-camera2:${camerax}"
+  implementation "androidx.camera:camera-lifecycle:${camerax}"
+  implementation "androidx.camera:camera-view:${camerax}"
+  implementation 'org.opencv:opencv:4.12.0'
+}
