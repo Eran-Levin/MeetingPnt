@@ -94,6 +94,22 @@ ordinary events in the same group, and they *do* take RSVPs.
 - **Attendance hangs off the meeting point, not the activity.** A group that moves between sites
   needs a roll call at each. Activity-level participation is *derived* (present at ≥1 point), never
   stored. Single-point activities behave identically, so yoga billing is unaffected.
+- **The leader's camera can take the roll call** (MPNT-43, Android only so far). "Scan faces" on the roll
+  call recognizes people and marks them present. Recognition runs on the phone
+  (`mobile/modules/face-scan`: CameraX, OpenCV's YuNet and SFace); no cloud service, because that needs
+  signal, costs money and hands faces to a third party. Rules that hold:
+  - **It only marks present, and only someone unmarked.** A wrong "here" can leave a person behind, so
+    several frames must agree, one person must clearly lead, and each mark has an Undo. Someone who left,
+    or whose mark was taken back, is not re-marked by the camera.
+  - **The leader adds each face, after confirming the person agreed**; never from the profile photo,
+    which may not look like them. Adding also marks them here. Here by hand is always the alternative.
+  - **Faces are numbers, never pictures, and never leave that phone** (`faceStore`). They belong to one
+    group and go when it closes, when the person leaves it, or on log out. A new phone starts empty.
+- **A roll-call mark never needs signal** (`mobile/src/services/pendingMarks.ts`). Every mark, by hand or
+  by camera, shows at once, is kept on the phone and is sent when it can be. "Next stop" waits for them,
+  since the next roster is built from who was present here. `status: null` takes a mark back. A late mark
+  never overrides someone who has left in the meantime (`unlessLeft`), unless the leader saw "Left" and
+  marked them anyway.
 - **The roster narrows as the group moves.** First meeting point expects everyone who hasn't
   declined; every later one expects only those marked present at the previous one. See
   `getRollCall` in `backend/src/modules/attendance/service.ts`.
