@@ -4,11 +4,13 @@ import type {
   UpdateMeetingPointDto,
 } from '@meetingpnt/shared';
 import { SocketEvents } from '@meetingpnt/shared';
+import type { Activity } from '@prisma/client';
 import {
   deleteMeetingPoint,
   getMeetingPointById,
   getNextPlannedMeetingPoint,
   insertMeetingPoint,
+  listFirstStops,
   listMeetingPoints as listMeetingPointRows,
   updateMeetingPoint as updateMeetingPointRow,
   type MeetingPointRow,
@@ -28,7 +30,7 @@ function toSharedMeetingPoint(row: MeetingPointRow): SharedMeetingPoint {
     label: row.label,
     googleMapsUrl: row.googleMapsUrl,
     location: { lat: row.lat, lng: row.lng },
-    time: row.time.toISOString(),
+    time: row.time?.toISOString() ?? null,
     arrivedAt: row.arrivedAt?.toISOString() ?? null,
     createdBy: row.createdBy,
     createdAt: row.createdAt.toISOString(),
@@ -55,6 +57,16 @@ async function resolveLocation(googleMapsUrl: string, fallback?: { lat: number; 
 }
 
 /**
+ * The time for a first stop the leader gave none: a timed event gathers at its start. An all-day
+ * event has no clock start, and its first stop is what begins the day and sets its reminders, so
+ * there the leader has to say.
+ */
+function defaultFirstStopTime(activity: Activity): Date {
+  if (activity.allDay) throw new HttpError(400, 'first_stop_needs_time');
+  return activity.startAt;
+}
+
+/**
  * Adds a stop to the plan. This is planning, not moving: the new stop is not marked as reached
  * and the group stays where it is. Moving the group is `advanceToNextMeetingPoint`.
  */
@@ -64,6 +76,8 @@ export async function createMeetingPoint(
   dto: CreateMeetingPointDto,
 ) {
   const { activity, group } = await assertActivityLeader(activityId, requesterId);
+  const isFirst = (await listFirstStops([activityId])).length === 0;
+  const time = dto.time ? new Date(dto.time) : isFirst ? defaultFirstStopTime(activity) : null;
   const location = await resolveLocation(dto.googleMapsUrl, dto.location);
 
   const row = await insertMeetingPoint({
@@ -72,8 +86,7 @@ export async function createMeetingPoint(
     label: dto.label,
     googleMapsUrl: dto.googleMapsUrl,
     location,
-    // A point dropped mid-event has no explicit time — it's happening now.
-    time: dto.time ? new Date(dto.time) : new Date(),
+    time,
     createdBy: requesterId,
   });
 
@@ -165,6 +178,18 @@ export async function removeMeetingPoint(meetingPointId: string, requesterId: st
     throw new HttpError(409, 'stop_already_visited');
   }
 
+  // Whatever follows a removed first stop becomes the first, and the first always has a time.
+  if (existing.activityId) {
+    const [first, second] = await listMeetingPointRows(existing.activityId);
+    if (first?.id === meetingPointId && second && !second.time) {
+      const activity = await prisma.activity.findUniqueOrThrow({
+        where: { id: existing.activityId },
+      });
+      if (activity.allDay) throw new HttpError(409, 'next_stop_needs_time');
+      await updateMeetingPointRow(second.id, { time: activity.startAt });
+    }
+  }
+
   await deleteMeetingPoint(meetingPointId);
 }
 
@@ -208,6 +233,16 @@ export async function updateMeetingPoint(
     throw new HttpError(403, 'leader_only_manage_meeting_points');
   }
 
+  let time = dto.time ? new Date(dto.time) : dto.time === null ? null : undefined;
+  if (time === null && existing.activityId) {
+    const [first] = await listFirstStops([existing.activityId]);
+    if (first?.id === meetingPointId) {
+      time = defaultFirstStopTime(
+        await prisma.activity.findUniqueOrThrow({ where: { id: existing.activityId } }),
+      );
+    }
+  }
+
   const location =
     dto.googleMapsUrl !== undefined
       ? await resolveLocation(dto.googleMapsUrl, dto.location)
@@ -217,7 +252,7 @@ export async function updateMeetingPoint(
     label: dto.label,
     googleMapsUrl: dto.googleMapsUrl,
     location,
-    time: dto.time ? new Date(dto.time) : undefined,
+    time,
   });
   if (!row) {
     throw new HttpError(404, 'meeting_point_not_found');

@@ -115,6 +115,8 @@ export const he: Catalog = {
     maps_link_unreadable:
       'לא הצלחנו לקרוא קואורדינטות מהקישור למפות — נסו להצמיד סיכה במקום.',
     event_ended_cannot_advance: 'הפעילות הסתיימה — אי אפשר להמשיך עם הקבוצה לעצירה הבאה.',
+    first_stop_needs_time: 'קבעו שעה לנקודת המפגש הראשונה — בה מתחיל היום',
+    next_stop_needs_time: 'קבעו קודם שעה לעצירה הבאה — היא תהפוך לנקודת המפגש הראשונה',
     stop_already_visited:
       'הקבוצה כבר הייתה כאן, ולכן העצירה הזו חלק מתיעוד הפעילות ואי אפשר להסיר אותה.',
     missing_refresh_token: 'חסר אסימון רענון',
@@ -336,6 +338,7 @@ export const he: Catalog = {
     useMyLocation: 'המיקום שלי',
     openMaps: 'פתיחת מפות',
     pasteLink: 'הדבקת קישור',
+    time: 'שעה',
     timeOptional: 'שעה (לא חובה)',
     timePlaceholder: 'שעה (לא חובה — ברירת המחדל: עכשיו)',
     weAreHere: 'הגענו',
@@ -637,6 +640,7 @@ export const he: Catalog = {
     appliedToAll: 'חל על כל המופעים.',
     stopN: 'עצירה {{n}}',
     minutesFromStart: 'דקות מההתחלה',
+    minutesFromStartOptional: 'דקות מההתחלה (לא חובה)',
     summary: {
       one: 'יוצרים טיוטה אחת{{stops}}.',
       pickDays: 'בחרו לפחות יום אחד בשבוע.',

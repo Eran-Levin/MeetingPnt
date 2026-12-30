@@ -126,6 +126,11 @@ export async function assertActivityParticipant(activityId: string, userId: stri
 export async function createActivity(groupId: string, requesterId: string, dto: CreateActivityDto) {
   await assertGroupLeader(groupId, requesterId);
 
+  // An all-day event has no start time to lend its first stop, and midnight would be a wrong guess.
+  if (dto.allDay && dto.meetingPoints?.length && dto.meetingPoints[0]!.offsetMinutes == null) {
+    throw new HttpError(400, 'first_stop_needs_time');
+  }
+
   const firstStartAt = new Date(dto.startAt);
   const occurrenceDates = dto.recurrence
     ? generateOccurrenceDates(firstStartAt, dto.recurrence)
@@ -171,14 +176,16 @@ export async function createActivity(groupId: string, requesterId: string, dto: 
     );
 
     for (const activity of activities) {
-      for (const template of resolvedTemplates) {
+      for (const [index, template] of resolvedTemplates.entries()) {
+        // The first stop is where everyone gathers, so without a time of its own it is the start.
+        const offset = template.offsetMinutes ?? (index === 0 ? 0 : null);
         await insertMeetingPoint({
           groupId,
           activityId: activity.id,
           label: template.label,
           googleMapsUrl: template.googleMapsUrl,
           location: template.location,
-          time: new Date(activity.startAt.getTime() + template.offsetMinutes * 60_000),
+          time: offset === null ? null : new Date(activity.startAt.getTime() + offset * 60_000),
           createdBy: requesterId,
         });
       }

@@ -18,8 +18,19 @@ import { TextArea, TextField } from '../../components/ui/TextField.js';
 
 const TRANSPORT_MODES: TransportMode[] = ['driving', 'walking', 'bicycling', 'transit'];
 
-function emptyTemplate(): MeetingPointTemplateDto {
-  return { label: '', googleMapsUrl: '', offsetMinutes: 0 };
+/** Only the first stop needs a time. A timed event's defaults to the start; an all-day one has none
+ * to offer, so the leader fills it in. */
+function defaultOffset(index: number, allDay: boolean): number | null {
+  return index === 0 && !allDay ? 0 : null;
+}
+
+/** Minutes from midnight as `HH:MM`, and back: how an all-day event's stops are entered. */
+function minutesToClock(minutes: number): string {
+  return `${String(Math.floor(minutes / 60)).padStart(2, '0')}:${String(minutes % 60).padStart(2, '0')}`;
+}
+function clockToMinutes(value: string): number {
+  const [hours = 0, minutes = 0] = value.split(':').map(Number);
+  return hours * 60 + minutes;
 }
 
 /** `HH:MM`, which is what a time input holds. */
@@ -76,6 +87,23 @@ export function ActivityCreatePage() {
     );
   }
 
+  /** The two kinds of event count stop times from different places, so neither's carry over. */
+  function changeAllDay(value: boolean) {
+    setAllDay(value);
+    setMeetingPoints((prev) =>
+      prev.map((mp, i) => ({ ...mp, offsetMinutes: defaultOffset(i, value) })),
+    );
+  }
+
+  function removeMeetingPoint(index: number) {
+    setMeetingPoints((prev) =>
+      prev
+        .filter((_, i) => i !== index)
+        // The next stop may just have become the first, which has to have a time.
+        .map((mp, i) => ({ ...mp, offsetMinutes: mp.offsetMinutes ?? defaultOffset(i, allDay) })),
+    );
+  }
+
   function updateMeetingPoint(index: number, patch: Partial<MeetingPointTemplateDto>) {
     setMeetingPoints((prev) => prev.map((mp, i) => (i === index ? { ...mp, ...patch } : mp)));
   }
@@ -121,6 +149,20 @@ export function ActivityCreatePage() {
       return;
     }
 
+    // A clock time on an all-day event becomes a distance from midnight, which is not simply its
+    // minutes on a day the clocks change.
+    const stops = meetingPoints.map((mp) => ({
+      ...mp,
+      offsetMinutes:
+        allDay && mp.offsetMinutes != null
+          ? Math.round(
+              (inputToInstant(date, minutesToClock(mp.offsetMinutes), zone).getTime() -
+                start.getTime()) /
+                60_000,
+            )
+          : mp.offsetMinutes,
+    }));
+
     setSubmitting(true);
     try {
       const result = await activitiesApi.create(groupId!, {
@@ -143,7 +185,7 @@ export function ActivityCreatePage() {
               until: endType === 'until' ? new Date(until).toISOString() : undefined,
             }
           : undefined,
-        meetingPoints: meetingPoints.length > 0 ? meetingPoints : undefined,
+        meetingPoints: stops.length > 0 ? stops : undefined,
       });
 
       if ('activities' in result) {
@@ -210,7 +252,7 @@ export function ActivityCreatePage() {
             label={t('newActivity.spansDays')}
             hint={t('activityForm.hintSpans')}
             checked={allDay}
-            onChange={setAllDay}
+            onChange={changeAllDay}
           />
 
           {allDay ? (
@@ -366,7 +408,16 @@ export function ActivityCreatePage() {
                 type="button"
                 variant="secondary"
                 size="sm"
-                onClick={() => setMeetingPoints((prev) => [...prev, emptyTemplate()])}
+                onClick={() =>
+                  setMeetingPoints((prev) => [
+                    ...prev,
+                    {
+                      label: '',
+                      googleMapsUrl: '',
+                      offsetMinutes: defaultOffset(prev.length, allDay),
+                    },
+                  ])
+                }
               >
                 {meetingPoints.length === 0 ? t('activityForm.addPoint') : t('activityForm.addStop')}
               </Button>
@@ -398,7 +449,7 @@ export function ActivityCreatePage() {
                   type="button"
                   variant="ghost"
                   size="sm"
-                  onClick={() => setMeetingPoints((prev) => prev.filter((_, idx) => idx !== i))}
+                  onClick={() => removeMeetingPoint(i)}
                 >
                   {t('groupPage.remove')}
                 </Button>
@@ -409,13 +460,37 @@ export function ActivityCreatePage() {
                   value={mp.label ?? ''}
                   onChange={(e) => updateMeetingPoint(i, { label: e.target.value })}
                 />
-                <TextField
-                  label={t('activityForm.minutesFromStart')}
-                  type="number"
-                  value={mp.offsetMinutes}
-                  onChange={(e) => updateMeetingPoint(i, { offsetMinutes: Number(e.target.value) })}
-                  className="sm:w-40"
-                />
+                {allDay ? (
+                  <TextField
+                    label={i === 0 ? t('meetingPointEditor.time') : t('meetingPointEditor.timeOptional')}
+                    type="time"
+                    required={i === 0}
+                    value={mp.offsetMinutes == null ? '' : minutesToClock(mp.offsetMinutes)}
+                    onChange={(e) =>
+                      updateMeetingPoint(i, {
+                        offsetMinutes: e.target.value ? clockToMinutes(e.target.value) : null,
+                      })
+                    }
+                    className="sm:w-48"
+                  />
+                ) : (
+                  <TextField
+                    label={
+                      i === 0
+                        ? t('activityForm.minutesFromStart')
+                        : t('activityForm.minutesFromStartOptional')
+                    }
+                    type="number"
+                    required={i === 0}
+                    value={mp.offsetMinutes ?? ''}
+                    onChange={(e) =>
+                      updateMeetingPoint(i, {
+                        offsetMinutes: e.target.value === '' ? null : Number(e.target.value),
+                      })
+                    }
+                    className="sm:w-48"
+                  />
+                )}
               </div>
               <div className="mt-3">
                 <TextField
