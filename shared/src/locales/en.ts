@@ -342,6 +342,7 @@ export const en = {
     useMyLocation: 'Use my location',
     openMaps: 'Open Maps',
     pasteLink: 'Paste link',
+    timeOptional: 'Time (optional)',
     timePlaceholder: 'Time (optional — defaults to now)',
     weAreHere: "We're here",
   },

@@ -336,6 +336,7 @@ export const he: Catalog = {
     useMyLocation: 'המיקום שלי',
     openMaps: 'פתיחת מפות',
     pasteLink: 'הדבקת קישור',
+    timeOptional: 'שעה (לא חובה)',
     timePlaceholder: 'שעה (לא חובה — ברירת המחדל: עכשיו)',
     weAreHere: 'הגענו',
   },

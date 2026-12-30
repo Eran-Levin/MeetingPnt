@@ -36,7 +36,7 @@ export function RouteList({
             key={point.id}
             title={point.label || t('common.meetingPoint')}
             subtitle={joinDot([
-              formatDateTime(point.time, locale, timeZone),
+              point.time && formatDateTime(point.time, locale, timeZone),
               isCurrent ? t('route.headingHere') : visited ? t('route.done') : null,
             ])}
             leading={<StepMarker label={String(index + 1)} active={isCurrent} />}
