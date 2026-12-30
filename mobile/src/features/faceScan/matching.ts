@@ -9,7 +9,7 @@ export interface KnownFace {
 /**
  * How alike two signatures must be, from -1 to 1. 0.363 is where the model's authors put "same
  * person" when comparing two photos; naming someone out of a whole group needs more than that.
- * These are starting points, and finding the right ones is what the test screen is for.
+ * Raising SURE means fewer wrong names and more people the leader has to tap in by hand.
  */
 export const SURE = 0.5;
 export const MAYBE = 0.363;
@@ -26,7 +26,7 @@ export type Verdict = 'sure' | 'maybe' | 'unknown' | 'far';
 
 export interface Match {
   verdict: Verdict;
-  /** The closest person, even when it isn't close enough: near misses are what we are measuring. */
+  /** The closest person, even when it isn't close enough. */
   person: KnownFace | null;
   score: number;
 }
@@ -43,25 +43,32 @@ export interface Track {
   lastSeen: number;
 }
 
-function similarity(a: number[], b: number[]): number {
+export function similarity(a: number[], b: number[]): number {
   let sum = 0;
   for (let i = 0; i < a.length; i += 1) sum += a[i]! * (b[i] ?? 0);
   return sum;
 }
 
-export function matchFace(face: ScannedFace, known: KnownFace[]): Match {
+/** The closest known person, and whether they are clearly closer than anyone else. */
+export function matchSignature(signature: number[], known: KnownFace[]) {
   const ranked = known
-    .map((person) => ({ person, score: similarity(face.signature, person.signature) }))
+    .map((person) => ({ person, score: similarity(signature, person.signature) }))
     .sort((a, b) => b.score - a.score);
-  const best = ranked[0];
-  if (!best) return { verdict: face.width < MIN_FACE_WIDTH ? 'far' : 'unknown', person: null, score: 0 };
+  const [best, second] = ranked;
+  return {
+    person: best?.person ?? null,
+    score: best?.score ?? 0,
+    clear: !!best && best.score - (second?.score ?? -1) >= MARGIN,
+  };
+}
 
-  const clear = best.score - (ranked[1]?.score ?? -1) >= MARGIN;
+export function matchFace(face: ScannedFace, known: KnownFace[]): Match {
+  const { person, score, clear } = matchSignature(face.signature, known);
   let verdict: Verdict = 'unknown';
   if (face.width < MIN_FACE_WIDTH) verdict = 'far';
-  else if (best.score >= SURE && clear) verdict = 'sure';
-  else if (best.score >= MAYBE) verdict = 'maybe';
-  return { verdict, person: best.person, score: best.score };
+  else if (score >= SURE && clear) verdict = 'sure';
+  else if (score >= MAYBE) verdict = 'maybe';
+  return { verdict, person, score };
 }
 
 /** How much two faces overlap, 0 to 1. */

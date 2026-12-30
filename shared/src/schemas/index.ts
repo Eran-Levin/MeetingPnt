@@ -301,7 +301,11 @@ export const pingResponseSchema = z.object({
 // ---- attendance ----
 export const attendanceEntrySchema = z.object({
   userId: z.string().uuid(),
-  status: z.enum([AttendanceStatus.Present, AttendanceStatus.Absent]),
+  /** null takes the mark back, leaving the person unmarked. */
+  status: z.enum([AttendanceStatus.Present, AttendanceStatus.Absent]).nullable(),
+  /** The leader didn't see this person as having left, so if they have, that stands. A mark made
+   * without signal can arrive long after. Off when the leader deliberately re-marks someone who left. */
+  unlessLeft: z.boolean().optional(),
 });
 
 export const updateAttendanceSchema = z.object({

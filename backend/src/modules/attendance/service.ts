@@ -65,13 +65,21 @@ export async function updateAttendance(
   await assertMeetingPointLeader(meetingPointId, requesterId);
 
   await prisma.$transaction(
-    dto.entries.map((entry) =>
-      prisma.attendance.upsert({
-        where: { meetingPointId_userId: { meetingPointId, userId: entry.userId } },
-        create: { meetingPointId, userId: entry.userId, status: entry.status, markedBy: requesterId },
-        update: { status: entry.status, markedBy: requesterId, markedAt: new Date() },
-      }),
-    ),
+    dto.entries.flatMap(({ userId, status, unlessLeft }) => {
+      // Only a member leaving marks themselves, so "not marked by me" is how a departure looks.
+      const mine = { meetingPointId, userId, ...(unlessLeft ? { markedBy: requesterId } : {}) };
+      if (status === null) return [prisma.attendance.deleteMany({ where: mine })];
+      return [
+        prisma.attendance.updateMany({
+          where: mine,
+          data: { status, markedBy: requesterId, markedAt: new Date() },
+        }),
+        prisma.attendance.createMany({
+          data: [{ meetingPointId, userId, status, markedBy: requesterId }],
+          skipDuplicates: true,
+        }),
+      ];
+    }),
   );
 
   return listAttendance(meetingPointId, requesterId);

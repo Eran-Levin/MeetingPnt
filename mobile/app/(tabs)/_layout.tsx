@@ -6,12 +6,15 @@ import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import { canLead } from '@meetingpnt/shared';
 import { LiveActivityBar } from '../../src/components/LiveActivityBar';
 import { useTranslation } from '../../src/i18n';
+import { useFaceCleanup, usePendingMarksSender } from '../../src/services/useBackgroundUpkeep';
 import { useAuthStore } from '../../src/store/authStore';
 import { color, fontSize, space } from '../../src/ui/theme';
 
 export default function TabsLayout() {
   const { t } = useTranslation();
   const role = useAuthStore((s) => s.user?.role);
+  usePendingMarksSender();
+  useFaceCleanup();
 
   /**
    * Groups is planning, and planning is the leader's job — a member's read-only view of a roster

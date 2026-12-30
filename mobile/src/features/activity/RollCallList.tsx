@@ -4,6 +4,7 @@ import { Pressable, StyleSheet, Text, View } from 'react-native';
 import { useTranslation } from '../../i18n';
 import {
   Avatar,
+  Button,
   Empty,
   Section,
   color,
@@ -21,6 +22,10 @@ interface Props {
   entries: RollCallEntry[];
   /** True once the group has moved at least once, which changes who's expected here. */
   narrowed: boolean;
+  /** Marks still waiting for signal. */
+  unsent: boolean;
+  /** Opens the camera. Absent where the app can't recognize faces. */
+  onScan?: () => void;
   onMark: (userId: string, status: 'present' | 'absent') => void;
   onLocate: (userId: string) => void;
   onRsvpFor: (userId: string, status: 'approved' | 'declined') => void;
@@ -32,7 +37,7 @@ interface Props {
  * happens outdoors, one-handed, with a group waiting — so present and absent are real buttons
  * that show their state, not text links you have to aim at.
  */
-export function RollCallList({ entries, narrowed, onMark, onLocate, onRsvpFor, onMessage }: Props) {
+export function RollCallList({ entries, narrowed, unsent, onScan, onMark, onLocate, onRsvpFor, onMessage }: Props) {
   const { t } = useTranslation();
   // One person's options open at a time: opening another closes the last.
   const [openId, setOpenId] = useState<string | null>(null);
@@ -45,6 +50,12 @@ export function RollCallList({ entries, narrowed, onMark, onLocate, onRsvpFor, o
         <Tally value={String(present)} label={t('rollCall.present')} />
         <Tally value={`${marked}/${entries.length}`} label={t('rollCall.checked')} />
       </View>
+
+      {unsent && <Text style={[text.secondary, styles.hint]}>{t('rollCall.waiting')}</Text>}
+
+      {onScan && entries.length > 0 && (
+        <Button label={t('faceScan.open')} variant="secondary" onPress={onScan} style={styles.hint} />
+      )}
 
       {narrowed && (
         <Text style={[text.secondary, styles.hint]}>
