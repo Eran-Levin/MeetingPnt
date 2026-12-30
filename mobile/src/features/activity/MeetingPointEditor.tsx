@@ -109,7 +109,11 @@ export function MeetingPointEditor({
 
       <Pressable style={styles.timeField} onPress={() => onShowPicker(true)}>
         <Text style={time ? text.body : text.muted}>
-          {time ? time.toLocaleString(locale) : t('meetingPointEditor.timePlaceholder')}
+          {time
+            ? time.toLocaleString(locale)
+            : mode === 'edit'
+              ? t('meetingPointEditor.timeOptional')
+              : t('meetingPointEditor.timePlaceholder')}
         </Text>
       </Pressable>
       {showPicker && (

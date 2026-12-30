@@ -249,7 +249,7 @@ export default function ActivityDetailScreen() {
     if (source) {
       setMpLabel(source.label ?? '');
       setMpUrl(source.googleMapsUrl);
-      setMpTime(mode === 'edit' ? new Date(source.time) : null); // arriving now
+      setMpTime(mode === 'edit' && source.time ? new Date(source.time) : null); // arriving now
     } else {
       setMpLabel('');
       setMpUrl('');

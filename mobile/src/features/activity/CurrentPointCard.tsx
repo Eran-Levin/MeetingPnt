@@ -48,8 +48,12 @@ export function CurrentPointCard({
 
   return (
     <Card accent>
-      <Text style={styles.label}>{point.label || t('common.meetingPoint')}</Text>
-      <Text style={[text.secondary, styles.time]}>{formatDateTime(point.time, locale, timeZone)}</Text>
+      <Text style={[styles.label, !point.time && styles.untimed]}>
+        {point.label || t('common.meetingPoint')}
+      </Text>
+      {point.time && (
+        <Text style={[text.secondary, styles.time]}>{formatDateTime(point.time, locale, timeZone)}</Text>
+      )}
 
       <ButtonRow>
         <Button label={t('common.directions')} onPress={() => Linking.openURL(navigationUrl(point, navApp ?? 'google_maps'))} grow />
@@ -72,6 +76,7 @@ export function CurrentPointCard({
 
 const styles = StyleSheet.create({
   label: { fontSize: 18, fontWeight: '600' },
+  untimed: { marginBottom: space.md },
   time: { marginTop: space.xs, marginBottom: space.md },
   message: { marginTop: space.sm },
 });
