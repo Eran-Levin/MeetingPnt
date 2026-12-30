@@ -18,7 +18,13 @@ import { HttpError } from '../../middleware/errorHandler.js';
 import { parseGoogleMapsUrl } from '../../lib/googleMapsUrlParser.js';
 import { getIO } from '../../realtime/index.js';
 import { assertActivityParticipant } from '../activities/service.js';
-import { withEffectiveStatus } from '../activities/status.js';
+import {
+  currentStopId,
+  currentStopIdOf,
+  loadStatusContext,
+  startOf,
+  statusOf,
+} from '../activities/status.js';
 
 function toSharedMeetingPoint(row: MeetingPointRow): SharedMeetingPoint {
   return {
@@ -96,6 +102,10 @@ export async function createMeetingPoint(
  *    then it's marked as reached.
  *  - They're off the end of the plan and improvising. A new stop is created, already reached.
  *
+ * Until the first press the group is at the first stop by implication only, with nothing written.
+ * That press therefore also records the arrival there, as of the event's start, and otherwise
+ * leaves that stop exactly as planned.
+ *
  * The arrival stamp and the activity's current pointer move together in one transaction, so the
  * group can never be recorded as standing somewhere it hasn't arrived.
  */
@@ -106,19 +116,50 @@ export async function advanceToNextMeetingPoint(
 ) {
   const { activity, group } = await assertActivityLeader(activityId, requesterId);
 
-  if (activity.status === 'completed') {
+  const ctx = await loadStatusContext([activity]);
+  const status = statusOf(activity, ctx);
+  if (status === 'completed') {
     throw new HttpError(409, 'event_ended_cannot_advance');
   }
 
-  const location = await resolveLocation(dto.googleMapsUrl, dto.location);
-  const planned = await getNextPlannedMeetingPoint(activityId);
+  const currentId = currentStopIdOf(activity, ctx, status);
+  const current = currentId ? await getMeetingPointById(currentId) : null;
+  const planned = await getNextPlannedMeetingPoint(activityId, currentId);
+
+  // Phones that predate MPNT-45 pre-fill the first press with the stop the group is already at.
+  // Whatever the leader left as it was says nothing about the next stop, so the plan's own detail
+  // stands; whatever they changed is where they really are.
+  const leavingImplied = current !== null && current.arrivedAt === null;
+  const staleUrl = leavingImplied && dto.googleMapsUrl === current.googleMapsUrl;
+  const staleLabel = leavingImplied && dto.label !== undefined && dto.label === current.label;
+  const label = staleLabel ? undefined : dto.label;
+  const googleMapsUrl = staleUrl && planned ? planned.googleMapsUrl : dto.googleMapsUrl;
+  const location =
+    staleUrl && planned
+      ? { lat: planned.lat, lng: planned.lng }
+      : await resolveLocation(dto.googleMapsUrl, dto.location);
+
+  if (leavingImplied) {
+    const reached = await updateMeetingPointRow(current.id, { arrivedAt: startOf(activity, ctx) });
+    // Nowhere planned and nowhere new given: the group is still here, now on record.
+    if (staleUrl && !planned && reached) {
+      await prisma.activity.update({
+        where: { id: activityId },
+        data: { currentMeetingPointId: reached.id },
+      });
+      const meetingPoint = toSharedMeetingPoint(reached);
+      getIO().to(`activity:${activityId}`).emit(SocketEvents.MeetingPointCreated, { meetingPoint });
+      return meetingPoint;
+    }
+  }
+
   // A stop reached without a planned time is happening now.
   const time = dto.time ? new Date(dto.time) : new Date();
 
   const row = planned
     ? await updateMeetingPointRow(planned.id, {
-        label: dto.label,
-        googleMapsUrl: dto.googleMapsUrl,
+        label,
+        googleMapsUrl,
         location,
         time,
         arrivedAt: new Date(),
@@ -126,8 +167,8 @@ export async function advanceToNextMeetingPoint(
     : await insertMeetingPoint({
         groupId: group.id,
         activityId: activity.id,
-        label: dto.label,
-        googleMapsUrl: dto.googleMapsUrl,
+        label,
+        googleMapsUrl,
         location,
         time,
         arrivedAt: new Date(),
@@ -170,8 +211,8 @@ export async function removeMeetingPoint(meetingPointId: string, requesterId: st
 
 /** What "Next meeting point" should pre-fill with, or null when the leader is off-plan. */
 export async function peekNextPlannedMeetingPoint(activityId: string, requesterId: string) {
-  await assertActivityLeader(activityId, requesterId);
-  const row = await getNextPlannedMeetingPoint(activityId);
+  const { activity } = await assertActivityLeader(activityId, requesterId);
+  const row = await getNextPlannedMeetingPoint(activityId, await currentStopId(activity));
   return row ? toSharedMeetingPoint(row) : null;
 }
 

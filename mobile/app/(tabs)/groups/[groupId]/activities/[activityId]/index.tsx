@@ -129,8 +129,11 @@ export default function ActivityDetailScreen() {
   const earlierPoints = meetingPoints.filter(
     (mp) => mp.arrivedAt !== null && mp.id !== currentPoint?.id,
   );
-  // The stop "Next meeting point" will pre-fill from, if the leader planned one.
-  const nextPlanned: MeetingPoint | undefined = meetingPoints.find((mp) => mp.arrivedAt === null);
+  // The stop "Next meeting point" will pre-fill from, if the leader planned one. Never the current
+  // stop: until the first move the group is at the first one without an arrival on record.
+  const nextPlanned: MeetingPoint | undefined = meetingPoints.find(
+    (mp) => mp.arrivedAt === null && mp.id !== currentPoint?.id,
+  );
 
   const rollCallQuery = useQuery({
     queryKey: ['meeting-points', currentPoint?.id, 'roll-call'],

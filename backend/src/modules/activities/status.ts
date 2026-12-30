@@ -1,7 +1,9 @@
 import {
+  effectiveStart,
   effectiveStatus,
   resolveTimeZone,
   type Activity as SharedActivity,
+  type StatusInput,
 } from '@meetingpnt/shared';
 import type { Activity } from '@prisma/client';
 import { getMeetingPointById, listFirstStops, type MeetingPointRow } from '../../db/geo.js';
@@ -79,25 +81,31 @@ export function zoneOf(activity: Activity, ctx: StatusContext): string | null {
   });
 }
 
+function statusInput(activity: Activity, ctx: StatusContext): StatusInput {
+  return {
+    status: activity.status,
+    startAt: activity.startAt,
+    endAt: activity.endAt,
+    allDay: activity.allDay,
+    startedAt: activity.startedAt,
+    endedAt: activity.endedAt,
+    timeZone: zoneOf(activity, ctx),
+    firstStopAt: ctx.firstStops.get(activity.id)?.time ?? null,
+    nextDayStartAt: ctx.nextDayStart.get(activity.id) ?? null,
+  };
+}
+
 export function statusOf(
   activity: Activity,
   ctx: StatusContext,
   now: Date = new Date(),
 ): SharedActivity['status'] {
-  return effectiveStatus(
-    {
-      status: activity.status,
-      startAt: activity.startAt,
-      endAt: activity.endAt,
-      allDay: activity.allDay,
-      startedAt: activity.startedAt,
-      endedAt: activity.endedAt,
-      timeZone: zoneOf(activity, ctx),
-      firstStopAt: ctx.firstStops.get(activity.id)?.time ?? null,
-      nextDayStartAt: ctx.nextDayStart.get(activity.id) ?? null,
-    },
-    now,
-  );
+  return effectiveStatus(statusInput(activity, ctx), now);
+}
+
+/** When the event began, or will: "Start now" if it was pressed, else its scheduled start. */
+export function startOf(activity: Activity, ctx: StatusContext): Date {
+  return effectiveStart(statusInput(activity, ctx));
 }
 
 /**
