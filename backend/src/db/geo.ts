@@ -127,13 +127,18 @@ export async function getCurrentMeetingPoint(activityId: string): Promise<Meetin
 /**
  * The next stop on the plan that the group hasn't reached — what "Next meeting point" pre-fills
  * from. Null once they're off the end of the itinerary, where the leader is improvising.
+ *
+ * `currentStopId` is where the group is now, and is never the next stop: until the leader's first
+ * move they are at the first stop by implication, so nothing has stamped it as reached.
  */
 export async function getNextPlannedMeetingPoint(
   activityId: string,
+  currentStopId: string | null,
 ): Promise<MeetingPointRow | null> {
   const rows = await prisma.$queryRaw<MeetingPointRow[]>`
     SELECT ${MEETING_POINT_COLUMNS} FROM meeting_points
     WHERE activity_id = ${activityId} AND arrived_at IS NULL
+      AND id IS DISTINCT FROM ${currentStopId}
     ORDER BY created_at ASC LIMIT 1
   `;
   return rows[0] ?? null;
