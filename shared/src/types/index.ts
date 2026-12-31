@@ -317,7 +317,8 @@ export interface MeetingPoint {
   label: string | null;
   googleMapsUrl: string;
   location: GeoPoint;
-  time: string;
+  /** The first stop always has one; null on a later stop means the leader gave it no time. */
+  time: string | null;
   /** When the group actually reached this stop. Null means it's still a planned stop. */
   arrivedAt: string | null;
   createdBy: string;

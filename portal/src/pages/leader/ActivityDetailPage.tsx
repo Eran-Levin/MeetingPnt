@@ -231,6 +231,7 @@ export function ActivityDetailPage() {
             activityId={activityId}
             currentMeetingPointId={activity.currentMeetingPointId}
             singleLocation={activity.singleLocation}
+            startAt={activity.allDay ? null : activity.startAt}
             timeZone={activity.effectiveTimeZone}
           />
         )}

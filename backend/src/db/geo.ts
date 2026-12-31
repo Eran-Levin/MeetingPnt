@@ -17,7 +17,7 @@ export interface MeetingPointRow {
   googleMapsUrl: string;
   lat: number;
   lng: number;
-  time: Date;
+  time: Date | null;
   arrivedAt: Date | null;
   createdBy: string;
   createdAt: Date;
@@ -29,7 +29,7 @@ export async function insertMeetingPoint(input: {
   label?: string;
   googleMapsUrl: string;
   location: GeoPoint;
-  time: Date;
+  time: Date | null;
   /** Set when the leader creates a stop by arriving at it, rather than planning it in advance. */
   arrivedAt?: Date | null;
   createdBy: string;
@@ -85,7 +85,7 @@ export async function listFirstMeetingPoints(
  * where the group is taken to be until the leader moves them on. One query for any number. */
 export async function listFirstStops(
   activityIds: string[],
-): Promise<{ activityId: string; id: string; time: Date }[]> {
+): Promise<{ activityId: string; id: string; time: Date | null }[]> {
   if (activityIds.length === 0) return [];
   return prisma.$queryRaw`
     SELECT DISTINCT ON (activity_id) activity_id AS "activityId", id, time
@@ -170,7 +170,8 @@ export async function updateMeetingPoint(
     label?: string;
     googleMapsUrl?: string;
     location?: GeoPoint;
-    time?: Date;
+    /** Null clears it; undefined leaves it alone. */
+    time?: Date | null;
     arrivedAt?: Date;
   },
 ): Promise<MeetingPointRow | null> {

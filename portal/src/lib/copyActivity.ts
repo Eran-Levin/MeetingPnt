@@ -18,6 +18,7 @@ export interface ActivityCopy {
   startTime: string;
   endTime: string;
   endDate: string;
+  /** Offsets as the form holds them: from the start, or for an all-day event from midnight. */
   meetingPoints: MeetingPointTemplateDto[];
   /** True when stops were dropped or pulled in to fit what a new activity can hold. */
   trimmed: boolean;
@@ -44,7 +45,8 @@ function daysBetween(from: string, to: string): number {
 /**
  * Turns an existing activity into a starting point for a new one on `newDate`. Everything about
  * the shape carries over; only the dates move. Stops are stored as absolute times but created from
- * offsets to the start, so each one keeps its distance from the start and lands on the new day.
+ * offsets to the start, so each one keeps its distance from the start and lands on the new day; one
+ * with no time stays without. An all-day event's stops keep their clock time instead.
  * Nothing about how the first one ran (RSVPs, attendance, status) comes along, and neither does a
  * recurrence — copying one occurrence of a series gives one draft.
  */
@@ -60,14 +62,24 @@ export function copyActivity(
   let trimmed = kept.length < points.length && !source.singleLocation;
 
   const meetingPoints = kept.map((mp) => {
+    const stop = { label: mp.label ?? undefined, googleMapsUrl: mp.googleMapsUrl };
+    if (!mp.time) return { ...stop, offsetMinutes: null };
+
+    if (source.allDay) {
+      const zone = source.effectiveTimeZone;
+      // A stop on a later day can't be entered on the form, so it comes across without a time.
+      if (dateInput(mp.time, zone) !== dateInput(source.startAt, zone)) {
+        trimmed = true;
+        return { ...stop, offsetMinutes: null };
+      }
+      const [hours = 0, minutes = 0] = timeInput(mp.time, zone).split(':').map(Number);
+      return { ...stop, offsetMinutes: hours * 60 + minutes };
+    }
+
     const offset = Math.round((new Date(mp.time).getTime() - start.getTime()) / 60_000);
     const clamped = Math.max(-MAX_OFFSET_MINUTES, Math.min(MAX_OFFSET_MINUTES, offset));
     if (clamped !== offset) trimmed = true;
-    return {
-      label: mp.label ?? undefined,
-      googleMapsUrl: mp.googleMapsUrl,
-      offsetMinutes: clamped,
-    };
+    return { ...stop, offsetMinutes: clamped };
   });
 
   return {

@@ -118,6 +118,8 @@ export const en = {
     maps_link_unreadable:
       "Couldn't read coordinates from that Google Maps link — please drop a pin instead.",
     event_ended_cannot_advance: "This event has ended — you can't move the group on.",
+    first_stop_needs_time: "Set a time for the first meeting point — it's when the day begins",
+    next_stop_needs_time: 'Set a time for the next stop first — it will become the first meeting point',
     stop_already_visited:
       "The group already met here, so this stop is part of the event's record and can't be removed.",
     missing_refresh_token: 'Missing refresh token',
@@ -342,6 +344,7 @@ export const en = {
     useMyLocation: 'Use my location',
     openMaps: 'Open Maps',
     pasteLink: 'Paste link',
+    time: 'Time',
     timeOptional: 'Time (optional)',
     timePlaceholder: 'Time (optional — defaults to now)',
     weAreHere: "We're here",
@@ -645,6 +648,7 @@ export const en = {
     appliedToAll: 'Applied to every occurrence.',
     stopN: 'Stop {{n}}',
     minutesFromStart: 'Minutes from start',
+    minutesFromStartOptional: 'Minutes from start (optional)',
     summary: {
       one: 'Creates one draft{{stops}}.',
       pickDays: 'Pick at least one day of the week.',

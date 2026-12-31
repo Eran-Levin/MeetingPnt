@@ -21,7 +21,7 @@ export type InheritedZones = { group: string | null; leader: string | null };
 
 export interface StatusContext {
   zones: Map<string, InheritedZones>;
-  firstStops: Map<string, { id: string; time: Date }>;
+  firstStops: Map<string, { id: string; time: Date | null }>;
   /** When the next day of the same multi-day event begins, by activity. */
   nextDayStart: Map<string, Date>;
 }

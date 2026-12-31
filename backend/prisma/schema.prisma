@@ -454,7 +454,8 @@ model MeetingPoint {
   label         String?
   googleMapsUrl String                               @map("google_maps_url")
   location      Unsupported("geography(Point,4326)")
-  time          DateTime
+  // Always set on the first stop; null on a later one means the leader gave it no time.
+  time          DateTime?
   // Null until the group actually gets here. The leader plans the itinerary up front, so the
   // list of points and the group's progress through it are two different things: creation order
   // is the planned route, arrivedAt is the trail of stops actually visited. Where the group is

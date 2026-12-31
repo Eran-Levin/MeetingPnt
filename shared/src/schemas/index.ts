@@ -142,7 +142,8 @@ export const meetingPointTemplateSchema = z.object({
   label: z.string().optional(),
   googleMapsUrl: z.string().url(),
   // Minutes relative to each occurrence's startAt (e.g. 0 = at start time, -15 = 15 min before).
-  offsetMinutes: z.number().int().min(-1440).max(1440),
+  // Null or absent: no time, which only a stop after the first can have.
+  offsetMinutes: z.number().int().min(-1440).max(1440).nullable().optional(),
 });
 
 const createActivityBaseSchema = z.object({
@@ -277,8 +278,9 @@ export const updateTimeZoneSchema = z.object({
 export const createMeetingPointSchema = z.object({
   label: z.string().optional(),
   googleMapsUrl: z.string().url(),
-  // Optional: a point dropped mid-event is happening now, so the server defaults it.
-  time: z.string().datetime().optional(),
+  // Null or absent: no time. The first stop always gets one (the event's start), and a stop the
+  // group moves to without one is happening now.
+  time: z.string().datetime().nullable().optional(),
   // Manual fallback pin, used only if the URL can't be parsed server-side.
   location: geoPointSchema.optional(),
 });

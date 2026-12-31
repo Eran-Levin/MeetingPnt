@@ -122,6 +122,11 @@ ordinary events in the same group, and they *do* take RSVPs.
 - **Meeting points are ordered by `created_at`, not `time`** — creation order is the route as
   planned. Ordering by `time` breaks the moment a point is dropped mid-event on a future-dated
   activity ("now" sorts before the planned start).
+- **Only the first stop needs a time** (MPNT-44). It begins an all-day event and sets its reminders;
+  later stops' times are only shown, so `MeetingPoint.time` null means "no time given" and nothing is
+  displayed. The first defaults to a timed event's start; an all-day event has none to lend, so the
+  leader must enter it. Removing the first stop passes the start on to an untimed next one, and is
+  refused on an all-day event until that one has a time.
 - **Everyone sees the whole itinerary — the difference is presentation, not access.** Members were
   briefly restricted to the current stop; that solved the wrong problem. The route isn't secret,
   and knowing the shape of the day is useful. The real risk is a member glancing at their phone and

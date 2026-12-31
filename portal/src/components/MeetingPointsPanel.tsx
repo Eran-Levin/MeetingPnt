@@ -15,6 +15,8 @@ interface Props {
   currentMeetingPointId: string | null;
   /** One place, no route: the panel becomes a single meeting point with nothing to add to. */
   singleLocation: boolean;
+  /** When a timed event starts, which the first stop defaults to; null for an all-day one. */
+  startAt: string | null;
   /** The event's zone: stop times are read and written on its clock, not the browser's. */
   timeZone: string | null;
 }
@@ -42,6 +44,7 @@ export function MeetingPointsPanel({
   activityId,
   currentMeetingPointId,
   singleLocation,
+  startAt,
   timeZone,
 }: Props) {
   const { t } = useTranslation();
@@ -84,7 +87,8 @@ export function MeetingPointsPanel({
   function startAdding() {
     setLabel('');
     setGoogleMapsUrl('');
-    setTime('');
+    // Everyone gathers at the first stop, so it starts out at the event's start.
+    setTime(meetingPoints.length === 0 && startAt ? toLocalInputValue(startAt, timeZone) : '');
     setFormError(null);
     setEditing('new');
   }
@@ -92,7 +96,7 @@ export function MeetingPointsPanel({
   function startEditing(point: MeetingPoint) {
     setLabel(point.label ?? '');
     setGoogleMapsUrl(point.googleMapsUrl);
-    setTime(toLocalInputValue(point.time, timeZone));
+    setTime(point.time ? toLocalInputValue(point.time, timeZone) : '');
     setFormError(null);
     setEditing(point.id);
   }
@@ -105,7 +109,7 @@ export function MeetingPointsPanel({
       const dto = {
         label: label || undefined,
         googleMapsUrl,
-        time: fromLocalInputValue(time, timeZone).toISOString(),
+        time: time ? fromLocalInputValue(time, timeZone).toISOString() : null,
       };
       if (editing === 'new') await meetingPointsApi.create(activityId, dto);
       else if (editing) await meetingPointsApi.update(editing, dto);
@@ -188,7 +192,7 @@ export function MeetingPointsPanel({
                     <span>
                       <span className="text-ink">{point.label || t('common.meetingPoint')}</span>{' '}
                       <span className="text-ink-muted">
-                        {formatDateTime(point.time, locale, timeZone)}
+                        {point.time && formatDateTime(point.time, locale, timeZone)}
                       </span>
                       {isCurrent && (
                         <span className="ms-2 rounded-full bg-tone-accent-bg px-2 py-0.5 text-xs font-medium text-tone-accent-fg">
@@ -230,6 +234,7 @@ export function MeetingPointsPanel({
                     setGoogleMapsUrl={setGoogleMapsUrl}
                     time={time}
                     setTime={setTime}
+                    timeRequired={index === 0}
                     submitting={submitting}
                     submitLabel={t('common.save')}
                     error={formError}
@@ -260,6 +265,7 @@ export function MeetingPointsPanel({
             setGoogleMapsUrl={setGoogleMapsUrl}
             time={time}
             setTime={setTime}
+            timeRequired={meetingPoints.length === 0}
             submitting={submitting}
             submitLabel={
               singleLocation || meetingPoints.length === 0
@@ -283,6 +289,8 @@ interface FormProps {
   setGoogleMapsUrl: (v: string) => void;
   time: string;
   setTime: (v: string) => void;
+  /** Only the first stop has to have a time. */
+  timeRequired: boolean;
   submitting: boolean;
   submitLabel: string;
   error: string | null;
@@ -313,14 +321,17 @@ function MeetingPointForm(props: FormProps) {
           required
           className={fieldClass}
         />
-        <div className="flex flex-wrap items-center gap-2">
-          <input
-            type="datetime-local"
-            value={props.time}
-            onChange={(e) => props.setTime(e.target.value)}
-            required
-            className={`flex-1 ${fieldClass}`}
-          />
+        <div className="flex flex-wrap items-end gap-2">
+          <label className="flex flex-1 flex-col gap-1 text-xs text-ink-secondary">
+            {props.timeRequired ? t('meetingPointEditor.time') : t('meetingPointEditor.timeOptional')}
+            <input
+              type="datetime-local"
+              value={props.time}
+              onChange={(e) => props.setTime(e.target.value)}
+              required={props.timeRequired}
+              className={fieldClass}
+            />
+          </label>
           <Button type="submit" disabled={props.submitting} size="sm">
             {props.submitting ? t('common.saving') : props.submitLabel}
           </Button>
